@@ -11,8 +11,11 @@ import (
 
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/middleware"
+	"github.com/school-erp/backend/internal/modules/academics"
 	"github.com/school-erp/backend/internal/modules/auth"
 	"github.com/school-erp/backend/internal/modules/rbac"
+	"github.com/school-erp/backend/internal/modules/session"
+	"github.com/school-erp/backend/internal/modules/staff"
 	"github.com/school-erp/backend/internal/modules/tenant"
 	"github.com/school-erp/backend/internal/platform/cache"
 	"github.com/school-erp/backend/internal/platform/database"
@@ -65,15 +68,24 @@ func main() {
 		resolver, log,
 	)
 
+	// R1 modules. Their repositories take the request-scoped pgx.Tx rather than a
+	// pool, so they are stateless and need no dependencies of their own.
+	sessionSvc := session.NewService(session.NewRepository())
+	academicsSvc := academics.NewService(academics.NewRepository())
+	staffSvc := staff.NewService(staff.NewRepository())
+
 	engine := router.New(router.Deps{
 		Cfg: cfg,
 		Log: log,
 		Auth: &middleware.Auth{
 			JWT: jwtMgr, Cache: redis, Tenants: resolver, RBAC: rbacSvc,
 		},
-		Auditor:       auditor,
-		AuthHandler:   auth.NewHandler(authSvc, redis),
-		TenantHandler: tenant.NewHandler(tenantSvc),
+		Auditor:          auditor,
+		AuthHandler:      auth.NewHandler(authSvc, redis),
+		TenantHandler:    tenant.NewHandler(tenantSvc),
+		SessionHandler:   session.NewHandler(sessionSvc),
+		AcademicsHandler: academics.NewHandler(academicsSvc),
+		StaffHandler:     staff.NewHandler(staffSvc),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

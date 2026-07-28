@@ -10,7 +10,10 @@ import (
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/httpx"
 	"github.com/school-erp/backend/internal/middleware"
+	"github.com/school-erp/backend/internal/modules/academics"
 	"github.com/school-erp/backend/internal/modules/auth"
+	"github.com/school-erp/backend/internal/modules/session"
+	"github.com/school-erp/backend/internal/modules/staff"
 	"github.com/school-erp/backend/internal/modules/tenant"
 )
 
@@ -20,8 +23,11 @@ type Deps struct {
 	Auth    *middleware.Auth
 	Auditor *middleware.Auditor
 
-	AuthHandler   *auth.Handler
-	TenantHandler *tenant.Handler
+	AuthHandler      *auth.Handler
+	TenantHandler    *tenant.Handler
+	SessionHandler   *session.Handler
+	AcademicsHandler *academics.Handler
+	StaffHandler     *staff.Handler
 
 	Health func() error
 }
@@ -81,6 +87,12 @@ func New(d Deps) *gin.Engine {
 
 	d.AuthHandler.Routes(public, protected)
 	d.TenantHandler.Routes(platform, tenantScoped)
+
+	// R1. Every module registers into tenantScoped and gates its own routes with
+	// RequirePermission — the chain above is not repeated per module.
+	d.SessionHandler.Routes(tenantScoped)
+	d.AcademicsHandler.Routes(tenantScoped)
+	d.StaffHandler.Routes(tenantScoped)
 
 	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, httpx.ErrNotFound) })
 	return r
