@@ -586,10 +586,28 @@ GET    /healthz  GET /readyz
 - Password change revokes all sessions
 - Async audit log (never blocks or fails a request)
 
-**Verified:** `go build ./...` clean · `go vet ./...` clean · `go test ./...`
-passing (password, jwtx, dummy-hash timing).
-**NOT verified:** never run against a live Postgres — no Docker in the build
-environment. **Migrations and provisioning are unexecuted.**
+**Verified — static:** `go build ./...` · `go vet ./...` · `go test ./...` all clean.
+
+**Verified — end to end against Postgres 17 in Docker, from a virgin volume:**
+
+| Check | Result |
+|---|---|
+| Control migrations 1–3 apply | ✅ |
+| Two schools provisioned into separate schemas, 8 seeded roles each | ✅ |
+| Tenant migration fan-out across both schemas | ✅ |
+| Cross-school isolation — school B's admin sees only school B's branches | ✅ at API **and** DB |
+| Platform admin on a tenant route → `400 tenant_required` | ✅ |
+| School admin on a platform route → `403 forbidden` | ✅ |
+| Login non-enumerating (unknown user ≡ wrong password) | ✅ |
+| Refresh rotation issues a new token | ✅ |
+| Replaying a rotated refresh → `token_reuse_detected`, **whole family revoked** | ✅ |
+| Logout denylists the access token (`200` → `401`) | ✅ |
+| Audit rows written async and routed into the correct monthly partition | ✅ |
+
+**Two defects were found and fixed on that first run** (commit `203c578`) — see §14.
+
+**Still unverified:** the frontend has never talked to the running API. The wire
+contract (TS types mirroring Go DTOs) is hand-maintained and untested at runtime.
 
 ### 11.2 `school-erp-frontend/` — Turborepo, npm workspaces
 
@@ -750,8 +768,15 @@ Modules: Session & Batch Management · e-Records · **Student Management
 subjects, teacher assignment, promotion).
 
 **Before writing R1 code:**
-1. Run the smoke test in section 12. Fix anything it surfaces.
-2. `git init` + commit R0 in both repos.
+1. ~~Run the backend smoke test~~ — **done**, two defects found and fixed (§14).
+2. ~~`git init` + commit R0~~ — **done**, pushed to
+   `https://github.com/punnuthebaap/erp-dev`.
+3. **Remaining:** verify the frontend against the running API — `npm run web`,
+   sign in as a provisioned school admin, load `/branches`, add one. This is the
+   only R0 path still untested at runtime.
+4. Schedule `ensure_monthly_partitions('audit_log', 3)` monthly (R2 scheduler
+   work). Until then the DEFAULT partition absorbs overflow, which silently
+   recreates the problem migration 000003 had to repair.
 
 **When building R1, follow the established patterns exactly:**
 - New tenant tables → a new `internal/platform/database/sql/tenant/000003_*.up.sql`
@@ -793,3 +818,6 @@ was verified versus what only compiles.
 | Package manager | pnpm | **npm workspaces** | pnpm not installed locally; switching later is one file |
 | Migration tool | golang-migrate | **hand-rolled (~120 lines)** | golang-migrate assumes one schema with one version pointer; we need N schemas each with their own, under an advisory lock |
 | Mobile React version | hand-pinned | **`npx expo install` resolves** | Hand-pinning produced duplicate React copies and a build failure |
+| Setup commands | `cp` / `make` / `openssl` | **`cmd/keygen`, `make.ps1`, `npm run setup`** | None of the three exist on Windows `cmd.exe`; the documented setup failed at line 1 |
+| `CREATE EXTENSION` | unqualified | **`WITH SCHEMA public`** | Under `SET LOCAL search_path`, extensions install into the *first* schema on the path, making the types invisible everywhere else |
+| audit_log partitions | function defined, never called | **created in 000001, before any rows exist** | Postgres validates a new partition's range against existing DEFAULT-partition rows and refuses (SQLSTATE 23514) once data has accumulated |
