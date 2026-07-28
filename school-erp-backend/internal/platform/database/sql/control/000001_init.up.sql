@@ -1,8 +1,31 @@
 -- Control schema: platform-level identity, tenant registry, audit.
 -- Everything here is cross-tenant by design. Domain data never lives here.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS citext;
+-- WITH SCHEMA public is mandatory, not stylistic.
+--
+-- The migrator runs every migration under `SET LOCAL search_path TO <schema>, public`,
+-- and CREATE EXTENSION without a SCHEMA clause installs into the FIRST schema on
+-- that path — i.e. `control`. The types would then be invisible to anything running
+-- under a different search_path: every tenant schema, and any query that does not
+-- schema-qualify (`bootstrap` hit exactly this: `type "citext" does not exist`).
+--
+-- Extensions are database-wide objects and belong in public, which is on every
+-- search_path by default.
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS citext   WITH SCHEMA public;
+
+-- If a database was created before this fix, relocate them. No-op otherwise.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+                WHERE e.extname = 'citext' AND n.nspname <> 'public') THEN
+        ALTER EXTENSION citext SET SCHEMA public;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+                WHERE e.extname = 'pgcrypto' AND n.nspname <> 'public') THEN
+        ALTER EXTENSION pgcrypto SET SCHEMA public;
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS tenants (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -123,3 +146,12 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- Create the partitions immediately, while the DEFAULT partition is still empty.
+--
+-- This ordering is not optional. Postgres validates a new partition's range
+-- against every row already sitting in the DEFAULT partition, so once rows
+-- accumulate there, ATTACH fails with "updated partition constraint for default
+-- partition would be violated by some row" and the only way forward is to detach,
+-- re-route and reattach. Creating partitions up front means that never happens.
+SELECT ensure_monthly_partitions('audit_log', 3);
