@@ -13,6 +13,7 @@ import (
 	"github.com/school-erp/backend/internal/middleware"
 	"github.com/school-erp/backend/internal/modules/academics"
 	"github.com/school-erp/backend/internal/modules/auth"
+	"github.com/school-erp/backend/internal/modules/imports"
 	"github.com/school-erp/backend/internal/modules/rbac"
 	"github.com/school-erp/backend/internal/modules/session"
 	"github.com/school-erp/backend/internal/modules/staff"
@@ -75,6 +76,9 @@ func main() {
 	academicsSvc := academics.NewService(academics.NewRepository())
 	staffSvc := staff.NewService(staff.NewRepository())
 	studentSvc := student.NewService(student.NewRepository())
+	importsSvc := imports.NewService(imports.NewRepository(), imports.NewRegistry(
+		imports.ClassImporter{}, imports.StaffImporter{}, imports.StudentImporter{},
+	))
 
 	engine := router.New(router.Deps{
 		Cfg: cfg,
@@ -89,6 +93,7 @@ func main() {
 		AcademicsHandler: academics.NewHandler(academicsSvc),
 		StaffHandler:     staff.NewHandler(staffSvc),
 		StudentHandler:   student.NewHandler(studentSvc),
+		ImportsHandler:   imports.NewHandler(importsSvc),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
