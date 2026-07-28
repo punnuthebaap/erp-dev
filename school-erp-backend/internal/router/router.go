@@ -39,7 +39,21 @@ func New(d Deps) *gin.Engine {
 
 	r := gin.New()
 	r.RedirectTrailingSlash = false
-	_ = r.SetTrustedProxies([]string{"127.0.0.1", "10.0.0.0/8", "172.16.0.0/12"})
+
+	// Whose X-Forwarded-For do we believe?
+	//
+	// Gin's default is "everyone", and a hardcoded RFC1918 list is barely better:
+	// anything sharing the VPC could then forge a client IP, which would defeat
+	// the per-IP login throttle (rotate the header, get unlimited password
+	// attempts) and fill the audit log with attacker-chosen addresses.
+	//
+	// Empty TRUSTED_PROXIES means trust nothing — ClientIP falls back to the
+	// socket's remote address, which cannot be forged. Set it to the load
+	// balancer's CIDR in production, and nothing wider.
+	if err := r.SetTrustedProxies(d.Cfg.App.TrustedProxies); err != nil {
+		d.Log.Error("invalid TRUSTED_PROXIES, falling back to trusting nothing", "error", err)
+		_ = r.SetTrustedProxies(nil)
+	}
 
 	r.Use(
 		middleware.RequestID(),

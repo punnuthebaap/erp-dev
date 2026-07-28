@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -23,6 +24,14 @@ type App struct {
 	Port     string
 	Name     string
 	LogLevel string
+
+	// TrustedProxies are the CIDRs whose X-Forwarded-For header we believe.
+	// Empty means trust nothing: ClientIP falls back to the socket's remote
+	// address, which cannot be spoofed. This must be narrowed to the actual
+	// load balancer in production — a broad RFC1918 range means anything sharing
+	// the VPC can forge a client IP, defeating the per-IP login throttle and
+	// poisoning the audit log.
+	TrustedProxies []string
 }
 
 type DB struct {
@@ -66,10 +75,11 @@ func Load() (*Config, error) {
 
 	c := &Config{
 		App: App{
-			Env:      env("APP_ENV", "development"),
-			Port:     env("APP_PORT", "8080"),
-			Name:     env("APP_NAME", "school-erp"),
-			LogLevel: env("LOG_LEVEL", "info"),
+			Env:            env("APP_ENV", "development"),
+			Port:           env("APP_PORT", "8080"),
+			Name:           env("APP_NAME", "school-erp"),
+			LogLevel:       env("LOG_LEVEL", "info"),
+			TrustedProxies: envList("TRUSTED_PROXIES"),
 		},
 		DB: DB{
 			URL:      env("DATABASE_URL", ""),
@@ -121,6 +131,23 @@ func envInt(k string, def int) int {
 		}
 	}
 	return def
+}
+
+// envList parses a comma-separated value into a trimmed slice. Returns nil when
+// unset — for TrustedProxies, nil is the safe default (trust nothing).
+func envList(k string) []string {
+	raw := strings.TrimSpace(os.Getenv(k))
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func envDur(k string, def time.Duration) time.Duration {

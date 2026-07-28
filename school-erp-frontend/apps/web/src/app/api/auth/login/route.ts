@@ -18,17 +18,25 @@ export async function POST(req: Request) {
     );
   }
 
+  // Forward the real client IP so Go's per-IP login throttle buckets by user
+  // rather than by "this Next server". Only when we actually have one: sending
+  // an empty X-Forwarded-For is worse than sending none, because it looks like a
+  // populated header to anything parsing it.
+  //
+  // Go only honours this if the Next server's address is in TRUSTED_PROXIES;
+  // locally that is unset, so this header is ignored — which is correct, since a
+  // browser talking to localhost has no upstream IP to forward anyway.
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const forwardedFor = req.headers.get('x-forwarded-for');
+  if (forwardedFor) headers['X-Forwarded-For'] = forwardedFor;
+  const userAgent = req.headers.get('user-agent');
+  if (userAgent) headers['User-Agent'] = userAgent;
+
   let upstream: Response;
   try {
     upstream = await fetch(`${apiBase()}/api/v1/auth/login`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        // Forward the real client IP so Go's per-IP login throttle sees the user,
-        // not this Next server. Without it every login shares one bucket.
-        'X-Forwarded-For': req.headers.get('x-forwarded-for') ?? '',
-        'User-Agent': req.headers.get('user-agent') ?? '',
-      },
+      headers,
       body: JSON.stringify(body),
       cache: 'no-store',
     });
