@@ -729,6 +729,7 @@ both.
 | pgAdmin cannot connect at all | Containers not running | `docker compose ps` |
 | Web app shows "Unable to reach the server" | Backend not running | Check <http://localhost:8080/healthz> |
 | Go code change has no effect | The container runs the **old** image | `docker compose up -d --build` |
+| A new school gets fewer tables than an existing one | You rebuilt only *one* service, so `api` and `migrate` are running different builds. Both embed the migration files. | `docker compose up -d --build` with **no service name** — it rebuilds everything |
 | Login says "Incorrect username or password" but you are sure | 5 failed attempts locks the account 15 minutes | Wait, or clear `locked_until` in `control.users` |
 | Port 5432 already in use | Another Postgres is installed | Stop it, or change the port in `docker-compose.yml` |
 | PowerShell "cannot be loaded because running scripts is disabled" | Script execution policy | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
