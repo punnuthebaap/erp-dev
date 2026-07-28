@@ -18,7 +18,18 @@ services:
       - work_mem=16MB
       - -c
       - log_min_duration_statement=500
-    ports: ["5432:5432"]
+    # Host port 55432, not 5432, on purpose.
+    #
+    # A locally installed PostgreSQL (the Windows installer that ships alongside
+    # pgAdmin 4 registers postgresql-x64-17 as an auto-start service) already owns
+    # 5432. Docker reports the publish as successful, but host connections reach
+    # the native service instead — so pgAdmin fails with "password authentication
+    # failed for user erp", because that user exists only in the container.
+    #
+    # Publishing on 55432 sidesteps it without asking anyone to stop a service
+    # they may want. Containers still talk to each other on 5432 over the Docker
+    # network; only the host-facing port moved.
+    ports: ["55432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

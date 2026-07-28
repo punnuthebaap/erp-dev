@@ -298,7 +298,7 @@ Open <http://localhost:3000>.
 
 | Service | Where | Username | Password |
 |---|---|---|---|
-| PostgreSQL | `localhost:5432`, database `erp` | `erp` | `erp` |
+| PostgreSQL | `localhost:`**`55432`**, database `erp` | `erp` | `erp` |
 | Redis | `localhost:6379` | *(none)* | *(none)* |
 | Docker Hub | — | **not required** | **skip sign-in** |
 
@@ -345,7 +345,7 @@ else will be built on.
 | Field | Value |
 |---|---|
 | Host name/address | `localhost` |
-| Port | `5432` |
+| Port | **`55432`** ← not 5432 |
 | Maintenance database | `erp` |
 | Username | `erp` |
 | Password | `erp` |
@@ -353,8 +353,35 @@ else will be built on.
 
 5. **Save**.
 
-> If it cannot connect, the containers are not running. Run `docker compose ps`
-> in `school-erp-backend`.
+> ### ⚠️ Why 55432 and not 5432?
+>
+> The PostgreSQL Windows installer that most people use to get pgAdmin 4 also
+> installs a **PostgreSQL server** and starts it automatically on port 5432. That
+> server is completely separate from ours and has no `erp` user.
+>
+> If you point pgAdmin at 5432 you reach *that* server instead of our container,
+> and you get:
+>
+> ```
+> FATAL: password authentication failed for user "erp"
+> ```
+>
+> which looks like a wrong password but is really "right password, wrong server".
+>
+> So our container publishes on **55432** instead. Nothing had to be uninstalled
+> or stopped — both servers run happily side by side. Inside Docker the containers
+> still talk to each other on 5432; only the host-facing port moved.
+>
+> To confirm you are on the right server, run this in the Query Tool. It should
+> return `erp` / `erp` — the native server would say `postgres` / `postgres`:
+> ```sql
+> SELECT current_database(), current_user;
+> ```
+> (Don't check `inet_server_port()` — it reports `5432`, the port *inside* the
+> container. The 55432 → 5432 mapping happens outside Postgres, so it cannot see it.)
+
+> If it still cannot connect, the containers are not running. Run
+> `docker compose ps` in `school-erp-backend`.
 
 ### Where things are
 
@@ -698,7 +725,8 @@ both.
 | `cannot find the file specified` on any docker command | Docker Desktop not started | Open it, wait for the whale to settle |
 | `'make' is not recognized` | `make` is a Unix tool | Use `.\make.ps1` instead |
 | `'cp' is not recognized` | Same reason | `.\make.ps1 setup` (backend), `npm run setup` (frontend) |
-| pgAdmin cannot connect | Containers not running | `docker compose ps` |
+| pgAdmin: `FATAL: password authentication failed for user "erp"` | You are connected to the **native** PostgreSQL on 5432, not our container | Use port **55432** (§7) |
+| pgAdmin cannot connect at all | Containers not running | `docker compose ps` |
 | Web app shows "Unable to reach the server" | Backend not running | Check <http://localhost:8080/healthz> |
 | Go code change has no effect | The container runs the **old** image | `docker compose up -d --build` |
 | Login says "Incorrect username or password" but you are sure | 5 failed attempts locks the account 15 minutes | Wait, or clear `locked_until` in `control.users` |
