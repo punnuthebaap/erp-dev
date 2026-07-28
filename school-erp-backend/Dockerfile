@@ -23,7 +23,10 @@ COPY --from=build /out/ /usr/local/bin/
 USER app
 
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
-    CMD wget -qO- http://localhost:8080/healthz || exit 1
+
+# No HEALTHCHECK here on purpose. This image has four entrypoints and only `api`
+# serves HTTP — a baked-in HTTP probe marks the worker permanently unhealthy, and
+# on ECS that crash-loops the task. Health checks are declared per service in
+# docker-compose.yml / the task definition, where the entrypoint is known.
 
 ENTRYPOINT ["api"]

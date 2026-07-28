@@ -60,6 +60,12 @@ services:
       JWT_PRIVATE_KEY_PATH: /secrets/jwt_private.pem
       JWT_PUBLIC_KEY_PATH: /secrets/jwt_public.pem
     ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/readyz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
     volumes:
       - ./secrets:/secrets:ro
     depends_on:
@@ -75,6 +81,14 @@ services:
     environment:
       DATABASE_URL: postgres://erp:erp@postgres:5432/erp?sslmode=disable
       REDIS_URL: redis://redis:6379/0
+    # The worker serves no HTTP; liveness is "the process is still running".
+    # R2 replaces this with a real check once it has queues to report depth on.
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "worker"]
+      interval: 30s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
     depends_on:
       redis: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
