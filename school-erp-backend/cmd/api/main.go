@@ -16,6 +16,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/rbac"
 	"github.com/school-erp/backend/internal/modules/session"
 	"github.com/school-erp/backend/internal/modules/staff"
+	"github.com/school-erp/backend/internal/modules/student"
 	"github.com/school-erp/backend/internal/modules/tenant"
 	"github.com/school-erp/backend/internal/platform/cache"
 	"github.com/school-erp/backend/internal/platform/database"
@@ -73,6 +74,7 @@ func main() {
 	sessionSvc := session.NewService(session.NewRepository())
 	academicsSvc := academics.NewService(academics.NewRepository())
 	staffSvc := staff.NewService(staff.NewRepository())
+	studentSvc := student.NewService(student.NewRepository())
 
 	engine := router.New(router.Deps{
 		Cfg: cfg,
@@ -86,6 +88,7 @@ func main() {
 		SessionHandler:   session.NewHandler(sessionSvc),
 		AcademicsHandler: academics.NewHandler(academicsSvc),
 		StaffHandler:     staff.NewHandler(staffSvc),
+		StudentHandler:   student.NewHandler(studentSvc),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
