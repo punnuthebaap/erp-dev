@@ -4,16 +4,34 @@ Go / Gin modular monolith. Multi-school SaaS: **schema per school**, `branch_id`
 
 ## Run it (Stage D)
 
-```bash
-cp .env.example .env
-make keys                 # RS256 keypair into ./secrets (gitignored)
-make up                   # postgres + redis + migrate + api + worker
+**Windows (PowerShell)** — no `make` or `openssl` needed:
 
-# without docker:
-make migrate-control && make migrate-tenants
-go run ./cmd/bootstrap -email you@example.com -password 'a-long-password' -name 'Platform Admin'
-make run
+```powershell
+.\make.ps1 setup      # creates .env, generates the RS256 keypair into ./secrets
+.\make.ps1 up         # postgres + redis + migrate + api + worker
+.\make.ps1 bootstrap  # prompts for the first platform admin
 ```
+
+**macOS / Linux / Git Bash:**
+
+```bash
+make setup
+make up
+go run ./cmd/bootstrap -email you@example.com -password 'a-long-password' -name 'Platform Admin'
+```
+
+**Plain Go, no task runner** (works identically everywhere):
+
+```
+go run ./cmd/keygen
+go run ./cmd/migrate -target=all
+go run ./cmd/bootstrap -email you@example.com -password 'a-long-password'
+go run ./cmd/api
+```
+
+`cmd/keygen` exists so key generation does not depend on `openssl` being on PATH —
+it isn't, on Windows. Keys are refused if they already exist; `-force` replaces
+them, which signs out every user.
 
 Smoke test:
 

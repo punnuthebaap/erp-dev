@@ -1246,19 +1246,28 @@ still the recommended path</strong> — the compose file is identical to what ru
 Stage D VPS and Stage S EC2 box, so it is the environment you are actually
 deploying.</p>
 <h3>First run</h3>
-<pre><code class="language-bash"># ── backend ────────────────────────────────────────────────
+<p><strong>Windows / PowerShell</strong> (the developer&#39;s environment — <code>cmd.exe</code> has no <code>cp</code>,
+<code>make</code> or <code>openssl</code>, so the project does not depend on any of them):</p>
+<pre><code class="language-powershell"># ── backend ────────────────────────────────────────────────
 cd school-erp-backend
-cp .env.example .env
-make keys                     # RS256 keypair → ./secrets (gitignored)
-make up                       # postgres + redis + migrate + api + worker
-go run ./cmd/bootstrap -email you@example.com -password &#39;a-long-password&#39; -name &#39;Platform Admin&#39;
+.\make.ps1 setup          # creates .env + generates the RS256 keypair
+.\make.ps1 up             # postgres + redis + migrate + api + worker
+.\make.ps1 bootstrap      # prompts for the first platform admin
 
 # ── frontend ───────────────────────────────────────────────
-cd ../school-erp-frontend
+cd ..\school-erp-frontend
 npm install
-cp apps/web/.env.example apps/web/.env.local
-npm run web                   # http://localhost:3000
+npm run setup             # creates apps/web/.env.local (cross-platform Node script)
+npm run web               # http://localhost:3000
 </code></pre>
+<p>If PowerShell blocks the script: <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> (once).</p>
+<p><strong>macOS / Linux / Git Bash:</strong> <code>make setup &amp;&amp; make up</code>, then
+<code>go run ./cmd/bootstrap -email … -password …</code>.</p>
+<p><strong>Neither available?</strong> Every target is a plain Go command:
+<code>go run ./cmd/keygen</code> · <code>go run ./cmd/migrate -target=all</code> ·
+<code>go run ./cmd/bootstrap …</code> · <code>go run ./cmd/api</code>.</p>
+<p><code>cmd/keygen</code> exists specifically so key generation never depends on <code>openssl</code>
+being on PATH.</p>
 <h3>Smoke test — RUN THIS BEFORE R1</h3>
 <p>This is the first execution of the SQL migrations and the provisioning flow. If
 either has a defect, this surfaces it in ~5 minutes; discovering it after R1&#39;s

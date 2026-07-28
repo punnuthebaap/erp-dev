@@ -13,12 +13,16 @@ packages/api-client  transport, auth, refresh, error shaping — used by both ap
 
 ```bash
 npm install
-cp apps/web/.env.example apps/web/.env.local
+npm run setup      # creates apps/web/.env.local — works on Windows, macOS, Linux
 
 npm run web        # http://localhost:3000
 npm run mobile     # Expo dev server
 npm run typecheck  # all workspaces
 ```
+
+`npm run setup` is a Node script rather than `cp` in package.json, because
+`cmd.exe` has no `cp` and PowerShell wants `Copy-Item` — a shell command would
+only work on some machines.
 
 The Go API must be running on `:8080` (see `school-erp-backend`).
 

@@ -675,20 +675,34 @@ deploying.
 
 ### First run
 
-```bash
+**Windows / PowerShell** (the developer's environment — `cmd.exe` has no `cp`,
+`make` or `openssl`, so the project does not depend on any of them):
+
+```powershell
 # ── backend ────────────────────────────────────────────────
 cd school-erp-backend
-cp .env.example .env
-make keys                     # RS256 keypair → ./secrets (gitignored)
-make up                       # postgres + redis + migrate + api + worker
-go run ./cmd/bootstrap -email you@example.com -password 'a-long-password' -name 'Platform Admin'
+.\make.ps1 setup          # creates .env + generates the RS256 keypair
+.\make.ps1 up             # postgres + redis + migrate + api + worker
+.\make.ps1 bootstrap      # prompts for the first platform admin
 
 # ── frontend ───────────────────────────────────────────────
-cd ../school-erp-frontend
+cd ..\school-erp-frontend
 npm install
-cp apps/web/.env.example apps/web/.env.local
-npm run web                   # http://localhost:3000
+npm run setup             # creates apps/web/.env.local (cross-platform Node script)
+npm run web               # http://localhost:3000
 ```
+
+If PowerShell blocks the script: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (once).
+
+**macOS / Linux / Git Bash:** `make setup && make up`, then
+`go run ./cmd/bootstrap -email … -password …`.
+
+**Neither available?** Every target is a plain Go command:
+`go run ./cmd/keygen` · `go run ./cmd/migrate -target=all` ·
+`go run ./cmd/bootstrap …` · `go run ./cmd/api`.
+
+`cmd/keygen` exists specifically so key generation never depends on `openssl`
+being on PATH.
 
 ### Smoke test — RUN THIS BEFORE R1
 

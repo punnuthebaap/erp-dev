@@ -1,17 +1,21 @@
-.PHONY: help keys up down logs migrate-control migrate-tenants build run worker tidy fmt vet test
+# Windows users: use make.ps1 instead — same targets, no make/openssl required.
+.PHONY: help setup keys up down logs migrate-control migrate-tenants bootstrap build run worker tidy fmt vet test
 
 help:
+	@echo "setup             create .env and generate keys"
 	@echo "keys              generate RS256 keypair into ./secrets"
 	@echo "up / down         docker compose lifecycle"
 	@echo "migrate-control   apply control-schema migrations"
 	@echo "migrate-tenants   apply tenant migrations to every school schema"
 	@echo "run / worker      run api / asynq worker locally"
 
+setup:
+	@test -f .env || cp .env.example .env
+	@$(MAKE) keys
+
+# Uses Go rather than openssl so the command is identical on every OS.
 keys:
-	@mkdir -p secrets
-	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt_private.pem
-	openssl rsa -in secrets/jwt_private.pem -pubout -out secrets/jwt_public.pem
-	@echo "keys written to ./secrets (gitignored)"
+	go run ./cmd/keygen
 
 up:
 	docker compose up -d --build
