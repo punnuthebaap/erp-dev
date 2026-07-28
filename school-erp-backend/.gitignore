@@ -1,0 +1,6 @@
+bin/
+secrets/
+.env
+*.pem
+tmp/
+.DS_Store

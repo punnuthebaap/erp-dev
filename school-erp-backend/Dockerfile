@@ -1,0 +1,29 @@
+# One image, three entrypoints (api / worker / migrate) — same binary set runs on
+# a $7 VPS at Stage D and on ECS Fargate at Stage S.
+FROM golang:1.26-alpine AS build
+
+WORKDIR /src
+RUN apk add --no-cache ca-certificates
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api       ./cmd/api  && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/worker    ./cmd/worker && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/migrate   ./cmd/migrate && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bootstrap ./cmd/bootstrap
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates tzdata && \
+    adduser -D -u 10001 app
+ENV TZ=Asia/Kolkata
+
+COPY --from=build /out/ /usr/local/bin/
+USER app
+
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
+    CMD wget -qO- http://localhost:8080/healthz || exit 1
+
+ENTRYPOINT ["api"]

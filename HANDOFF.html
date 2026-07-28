@@ -1,0 +1,1393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>School ERP — Project Handoff</title>
+<style>
+  :root { --fg:#16181d; --muted:#5b6472; --border:#dfe3ea; --accent:#1d4ed8; --bg:#fff; --code-bg:#f5f7fa; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+    font:15px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width: 60rem; margin: 0 auto; padding: 3rem 1.5rem 6rem; }
+  h1 { font-size:2rem; letter-spacing:-.02em; margin:0 0 .5rem; }
+  h2 { font-size:1.4rem; margin:2.75rem 0 .75rem; padding-bottom:.35rem;
+       border-bottom:2px solid var(--border); letter-spacing:-.01em; break-after:avoid; }
+  h3 { font-size:1.1rem; margin:1.75rem 0 .5rem; break-after:avoid; }
+  h4 { font-size:.98rem; margin:1.25rem 0 .4rem; break-after:avoid; }
+  p, li { max-width: 62ch; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.86rem;
+          display:block; overflow-x:auto; }
+  th, td { border:1px solid var(--border); padding:.5rem .65rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  code { background:var(--code-bg); padding:.1rem .3rem; border-radius:4px;
+         font:.85em ui-monospace,"Cascadia Code",Consolas,monospace; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:8px;
+        padding:.9rem 1rem; overflow-x:auto; font-size:.82rem; line-height:1.5; }
+  pre code { background:none; padding:0; }
+  blockquote { margin:1rem 0; padding:.65rem 1rem; border-left:4px solid var(--accent);
+               background:var(--code-bg); border-radius:0 6px 6px 0; }
+  blockquote p { margin:.35rem 0; }
+  hr { border:0; border-top:1px solid var(--border); margin:2.5rem 0; }
+  a { color:var(--accent); }
+  .mermaid { background:var(--bg); border:1px solid var(--border); text-align:center; }
+  @media print {
+    body { font-size:10.5pt; }
+    main { max-width:none; padding:0; }
+    h2 { break-after:avoid; page-break-after:avoid; }
+    table, pre, .mermaid, blockquote { break-inside:avoid; page-break-inside:avoid; }
+    a { color:inherit; text-decoration:none; }
+    @page { margin: 16mm 14mm; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>School ERP — Project Handoff &amp; Development Context</h1>
+<p><strong>Status:</strong> R0 complete (both repos). Next phase: R1.
+<strong>Last updated:</strong> 28 July 2026
+<strong>Repos:</strong> <code>school-erp-backend/</code> (Go) · <code>school-erp-frontend/</code> (Turborepo)</p>
+<hr>
+<h2>0. How to use this document</h2>
+<p>This is a complete context dump. If you are an AI assistant picking up this
+project, read sections 1–9 for <em>why</em> every decision was made, section 10 for
+<em>what already exists</em>, and section 13 for <em>what to do next</em>. Do not re-litigate
+decisions in sections 4–6 — they were made deliberately with the reasoning
+recorded. If you believe one is wrong, say so explicitly with the reason rather
+than silently changing it.</p>
+<p>The developer is a software engineer with 5+ years of experience in Angular,
+React, Node.js and Go (microservices/APIs). Communicate peer-to-peer: no
+beginner explanations, no restating established context, tables and diagrams over
+prose, decide rather than list options.</p>
+<hr>
+<h2>1. What we are building</h2>
+<p>A multi-tenant School ERP SaaS for the Indian K-12 market, built to compete with
+and beat an existing product (&quot;Data Secure School ERP&quot;, Ranchi — 30+ modules,
+brochure analysed in section 2).</p>
+<p><strong>Customer shape (this drives every sizing decision):</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Buyer</td>
+<td>Private schools and school trusts in India, tier-1 to tier-3 cities</td>
+</tr>
+<tr>
+<td>Students per school</td>
+<td><strong>3,000 minimum, typically 5,000–10,000</strong></td>
+</tr>
+<tr>
+<td>Structure</td>
+<td>School → multiple branches/campuses → classes → sections</td>
+</tr>
+<tr>
+<td>Launch target</td>
+<td>~5 schools / ~25,000 students</td>
+</tr>
+<tr>
+<td>Growth target</td>
+<td>~30 schools / ~180,000 students</td>
+</tr>
+<tr>
+<td>Users per 5k-student school</td>
+<td>~5k students + ~6k parents + ~350 staff ≈ 11k accounts</td>
+</tr>
+</tbody></table>
+<p><strong>This is not a small-school product.</strong> An earlier draft of this plan assumed
+&quot;a few hundred students&quot; and sized infrastructure accordingly; that was corrected.
+Every number in section 6 reflects the real scale above.</p>
+<p><strong>8 user roles</strong> (from the incumbent&#39;s model, retained): Super Admin, Admin,
+Teacher, Accountant, Student, Parent, Receptionist, Librarian. Plus a 9th
+internal role, Platform Admin (us), which provisions schools.</p>
+<hr>
+<h2>2. Competitive position</h2>
+<h3>2.1 The incumbent&#39;s module set</h3>
+<p>36 modules across: multi-branch, e-records, student management, fee collection,
+attendance, timetable, session/batch, SMS, examination, income, expense,
+academics, HR, homework, library, inventory, transport, hostel, certificates,
+front CMS, 15 fixed reports, online examination, system settings, four separate
+mobile apps (parent/student/teacher/admin), payroll, teacher leave, Money Map
+(interconnected finance), Passbook, Social Post, WhatsApp AI Bot, AI Support Bot,
+chat, video class, online fee payment.</p>
+<p>Full inventory with sub-sections is in the Phase 1 table (reproduce from the
+brochure if needed — all 36 are covered by the flowcharts in section 8).</p>
+<h3>2.2 Benchmarked against</h3>
+<p>Teachmint, Fedena, Entab CampusCare, MyClassboard, ERPNext Education, PowerSchool.</p>
+<h3>2.3 Gap analysis — where the opportunity is</h3>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Incumbent</th>
+<th>Market</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Core SIS, fees, attendance, exams, HR</td>
+<td>✅</td>
+<td>All ✅</td>
+<td><strong>Parity — table stakes, no moat.</strong> Must build, must not compete on.</td>
+</tr>
+<tr>
+<td><strong>APAAR ID / UDISE+ / DigiLocker</strong></td>
+<td>❌</td>
+<td>Thin, mostly CSV export</td>
+<td><strong>Biggest wedge.</strong> APAAR is <em>mandatory</em> for Class 9/11 registration and Class 10/12 boards from 2026. Hard deadline = purchase trigger.</td>
+</tr>
+<tr>
+<td><strong>NEP 2020 Holistic Progress Card</strong></td>
+<td>❌</td>
+<td>Emerging</td>
+<td><strong>Structural gap.</strong> Needs a rubric engine, not a report template. Incumbents&#39; marks→grade→total schemas cannot be retrofitted quickly.</td>
+</tr>
+<tr>
+<td>LMS / content / live class</td>
+<td>⚠️ thin</td>
+<td>Teachmint dominant (funded, digital-board hardware)</td>
+<td><strong>Do not chase head-on.</strong></td>
+</tr>
+<tr>
+<td>AI for teachers</td>
+<td>❌</td>
+<td>Teachmint EduAI (hardware-tied); Indian mid-market ~zero</td>
+<td>Open.</td>
+</tr>
+<tr>
+<td>AI ops (dropout/defaulter prediction)</td>
+<td>❌</td>
+<td>PowerSchool only, enterprise price</td>
+<td><strong>Open field.</strong> Data already in our DB.</td>
+</tr>
+<tr>
+<td>WhatsApp</td>
+<td>✅ read-only AI bot</td>
+<td>Notifications only</td>
+<td><strong>Their one genuine edge.</strong> Must beat with two-way transactional.</td>
+</tr>
+<tr>
+<td>SMS as a <em>module</em></td>
+<td>✅</td>
+<td>Universal but declining</td>
+<td><strong>Outdated.</strong> Collapse into one Notification service with channel fallback.</td>
+</tr>
+<tr>
+<td>Reporting</td>
+<td>⚠️ 15 hardcoded reports</td>
+<td>ERPNext/PowerSchool have builders</td>
+<td><strong>Structural weakness to exploit.</strong> Build one engine serving UI + WhatsApp bot + scheduled digests.</td>
+</tr>
+<tr>
+<td>Transport</td>
+<td>⚠️ static routes/vehicles</td>
+<td>GPS usually a disconnected third party</td>
+<td>Gap: live tracking natively linked to the student roster.</td>
+</tr>
+<tr>
+<td>Admissions</td>
+<td>⚠️ enquiry table</td>
+<td>Some funnel CRM</td>
+<td>Gap: no attribution, no follow-up automation.</td>
+</tr>
+<tr>
+<td>Mobile</td>
+<td>4 separate apps</td>
+<td>All ✅</td>
+<td>4 apps = 4× release + support surface. <strong>We ship one role-aware app.</strong></td>
+</tr>
+</tbody></table>
+<p><strong>Strategy in one line:</strong> win on admin + finance + compliance rigour, AI
+operational intelligence, and safety — not on content/LMS.</p>
+<hr>
+<h2>3. Scale and load assumptions</h2>
+<p>School ERPs are <strong>spiky, not sustained</strong>. Three peaks drive sizing:</p>
+<ol>
+<li><strong>08:00–08:40 attendance</strong> — every teacher submits at once</li>
+<li><strong>Result publication</strong> — every parent opens the app within ~30 minutes</li>
+<li><strong>Fee due date</strong></li>
+</ol>
+<p>At 5 schools / 25k students, result day ≈ 60k parents, ~50% within 10 minutes
+≈ <strong>250–400 rps</strong> with heavy read amplification. Gin absorbs that on 2–3 vCPU.
+<strong>Postgres is always the bottleneck, never Go.</strong></p>
+<h3>Data volume</h3>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>25k students</th>
+<th>180k students</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Attendance (period-wise, 8/day × 220 days)</td>
+<td>44M rows/yr</td>
+<td>316M rows/yr</td>
+</tr>
+<tr>
+<td>Exam marks (8 subj × 6 exams)</td>
+<td>1.2M/yr</td>
+<td>8.6M/yr</td>
+</tr>
+<tr>
+<td>Fee transactions</td>
+<td>300k/yr</td>
+<td>2.2M/yr</td>
+</tr>
+<tr>
+<td>Notification log</td>
+<td>~30M/yr</td>
+<td>~200M/yr</td>
+</tr>
+</tbody></table>
+<p><strong>Non-negotiable consequences:</strong></p>
+<ul>
+<li><code>attendance</code> and <code>notification_log</code> are <strong>monthly-partitioned from the first
+migration</strong>, per schema. Retrofitting partitioning onto a live 40M-row table
+costs a maintenance window; doing it at zero rows costs nothing.</li>
+<li><strong>Reports always run on a read replica.</strong> A marks-day report must never compete
+with attendance writes.</li>
+</ul>
+<hr>
+<h2>4. Architecture decisions</h2>
+<p>Each row is a decision already made, with the reason. Do not change without cause.</p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Choice</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Repo layout</strong></td>
+<td>Turborepo monorepo, 2 deployables: <code>apps/web</code> (Next.js) + <code>apps/mobile</code> (Expo), shared <code>packages/{types,api-client}</code></td>
+<td>One source of truth for types/API/validation without forcing one UI layer on both.</td>
+</tr>
+<tr>
+<td><strong>Web framework</strong></td>
+<td><strong>Next.js 15 (App Router)</strong></td>
+<td>Decisive factor: the Front CMS module needs a public, SEO-indexable school website — a Vite SPA is a blank <code>&lt;div&gt;</code> to a crawler. Also: per-route code splitting across 36 modules (a single SPA bundle would be enormous for teachers on 4G), and Route Handlers give a BFF for the httpOnly cookie auth model. <code>output: &#39;standalone&#39;</code> → no Vercel lock-in.</td>
+</tr>
+<tr>
+<td>Rejected: plain React + Vite</td>
+<td></td>
+<td>Simpler for a <em>pure</em> admin panel, but the CMS module is in scope.</td>
+</tr>
+<tr>
+<td>Rejected: Angular</td>
+<td></td>
+<td>Genuinely well-suited to large CRUD admin in isolation. Rejected because mobile is React Native — React on web means the same hooks, TanStack Query semantics, Zod schemas, and <code>react-hook-form</code> across both. Angular would mean maintaining RxJS + hooks paradigms simultaneously for a small team across 36 modules.</td>
+</tr>
+<tr>
+<td><strong>Mobile</strong></td>
+<td><strong>Expo (managed) + expo-router, ONE role-aware app</strong></td>
+<td>Same binary for parent/student/teacher/admin; nav tree switches on role. Kills the 4-app maintenance smell. EAS Update ships fixes without store review.</td>
+</tr>
+<tr>
+<td>Rejected: single Expo + react-native-web for both</td>
+<td></td>
+<td>Saves ~20% code, costs the entire admin UX (no real virtualized table, poor <code>&lt;table&gt;</code> semantics, print/PDF pain). Admin work is data-dense: fee ledgers, mark registers, timetable builders.</td>
+</tr>
+<tr>
+<td><strong>Web data layer</strong></td>
+<td>TanStack Query + TanStack Table + Tailwind (shadcn/ui when the component surface grows)</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>Backend framework</strong></td>
+<td><strong>Gin</strong></td>
+<td>It is <code>net/http</code>-native — every Go middleware, OTel instrumentation, <code>gorilla/websocket</code>, <code>httptest</code> works unmodified. Fiber sits on <code>fasthttp</code>, forking the ecosystem (own ctx, own websocket, own test story) for throughput we will never be I/O-bound enough to need. Deeper hiring pool.</td>
+</tr>
+<tr>
+<td><strong>API style</strong></td>
+<td>REST + OpenAPI 3.1 as source of truth → codegen TS client (from R5; hand-written until then)</td>
+<td>gRPC rejected (no polyglot consumers). GraphQL rejected (field-level RBAC across 36 modules is a tax with no payoff here).</td>
+</tr>
+<tr>
+<td><strong>Deployment shape</strong></td>
+<td><strong>Modular monolith</strong>, one binary, three run modes (<code>api</code>, <code>worker</code>, <code>scheduler</code>)</td>
+<td>At 180k students you are at ~400 rps peak — nowhere near needing service decomposition. Module boundaries enforced in code (<code>modules/fees</code> may not import <code>modules/hr</code> internals, only its service interface), so any module can be lifted out later without a rewrite. Microservices at MVP would mean distributed transactions across fee↔ledger↔passbook for zero benefit.</td>
+</tr>
+<tr>
+<td><strong>Database</strong></td>
+<td><strong>PostgreSQL 17, single. No MongoDB.</strong></td>
+<td>JSONB covers every flexible-field need (custom admission fields, HPC rubrics, board templates) with GIN indexing. The reporting workload wants window functions, CTEs, partial indexes, <code>tsvector</code>. Mongo for logs/reports would add a second consistency model and remove joins from exactly the tables reports need to join.</td>
+</tr>
+<tr>
+<td>Analytics escape hatch</td>
+<td>Deferred. If report latency breaks → <strong>ClickHouse</strong> via CDC, not Mongo</td>
+<td>Do not build at MVP.</td>
+</tr>
+<tr>
+<td><strong>Auth</strong></td>
+<td>JWT access (15 min, <strong>RS256</strong>) + <strong>rotating refresh token in Postgres</strong> with reuse detection; Redis holds the access-token denylist</td>
+<td>Stateless access keeps the API horizontally scalable; DB-backed refresh gives real logout, device list, instant revocation. Pure sessions rejected: web + mobile + WhatsApp-bot callers all need bearer tokens.</td>
+</tr>
+<tr>
+<td><strong>RBAC</strong></td>
+<td>DB-backed <code>roles → permissions + scope</code>, cached in Redis, checked by Gin middleware <strong>and</strong> re-scoped at the repository</td>
+<td>The product ships a Roles &amp; Permissions settings screen, so permissions must be editable at runtime — that rules out compile-time Casbin policy files. Scope enum: <code>own</code> / <code>branch</code> / <code>school</code>.</td>
+</tr>
+<tr>
+<td><strong>Cache</strong></td>
+<td>Redis 7 (Valkey on AWS)</td>
+<td>Permission sets, timetable lookups, tenant config, rate limiting, payment-webhook idempotency keys.</td>
+</tr>
+<tr>
+<td><strong>Queue / jobs</strong></td>
+<td><strong>Asynq</strong> (Go, Redis-backed)</td>
+<td>Retries + backoff + cron scheduling + web UI in one dependency, and it is provider-portable. SQS+EventBridge rejected: more wiring, AWS lock-in. Kafka/RabbitMQ unjustified for a single service. Queues: <code>critical</code> (OTP, payment webhooks) / <code>default</code> (notifications, reports) / <code>low</code> (bulk imports, digests, gov sync) with weights 6/3/1 — a 5,000-parent circular must never delay a payment webhook.</td>
+</tr>
+<tr>
+<td><strong>Realtime</strong></td>
+<td><code>gorilla/websocket</code> hub + Redis Pub/Sub for cross-instance fan-out</td>
+<td>Works because Gin is net/http. Falls back to Expo push when the socket is closed.</td>
+</tr>
+<tr>
+<td><strong>File storage</strong></td>
+<td><strong>S3 API only.</strong> Cloudflare R2 at Stage D (zero egress, 10 GB free) → S3 + CloudFront at Stage S</td>
+<td>Never an R2- or AWS-specific SDK. Pre-signed uploads direct from client — 5,000 student photos must not stream through the API. Private docs stay ACL-private, access brokered so RBAC applies.</td>
+</tr>
+<tr>
+<td><strong>Payments</strong></td>
+<td>Razorpay</td>
+<td>UPI-first, mandates for term fees, best India DX. Webhook-driven ledger posting, idempotent.</td>
+</tr>
+<tr>
+<td><strong>Communications</strong></td>
+<td>WhatsApp Cloud API (Meta direct, not a BSP) + MSG91 for SMS/DLT + Expo Push + SES — <strong>all behind one <code>NotificationService</code></strong> with per-event templates and channel fallback</td>
+<td>This is the fix for the incumbent&#39;s &quot;SMS Module&quot;: SMS becomes a channel, not a screen.</td>
+</tr>
+<tr>
+<td><strong>Observability</strong></td>
+<td>OpenTelemetry SDK from commit 1; structured JSON logs to stdout; Sentry free tier</td>
+<td>Stage D pipes logs to a file, Stage S to CloudWatch — zero code change.</td>
+</tr>
+<tr>
+<td><strong>IaC</strong></td>
+<td>Terraform, introduced at Stage S only</td>
+<td>Premature at Stage D.</td>
+</tr>
+<tr>
+<td><strong>CI/CD</strong></td>
+<td>GitHub Actions → build image → registry → deploy; EAS Build for mobile; migrations as a pre-deploy job</td>
+<td></td>
+</tr>
+</tbody></table>
+<hr>
+<h2>5. Multi-tenancy — the most important decision</h2>
+<p><strong>School = isolation boundary (Postgres schema). Branch = sub-division
+(<code>branch_id</code> + RLS inside that schema).</strong></p>
+<pre><code>control (schema)          tenants · users · auth · refresh_tokens · permissions · audit_log
+  ├── school_dps_ranchi   branches · roles · role_permissions · settings · &lt;all domain tables&gt;
+  │     ├── branch_id=1   Main Campus
+  │     ├── branch_id=2   Junior Wing
+  │     └── branch_id=3   Hostel Campus
+  ├── school_stxavier     …
+  └── school_… (N)
+</code></pre>
+<p><strong>This reverses an earlier draft that chose shared-schema + <code>tenant_id</code>.</strong> That
+draft was reasoned on &quot;many small tenants&quot;; the real premise is &quot;few, very large
+tenants&quot;, which flips it:</p>
+<table>
+<thead>
+<tr>
+<th>Why schema-per-school wins at this scale</th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Table sizes stay sane</strong></td>
+<td>Shared-schema at 180k students = 300M+ attendance rows in one table, and every report query pays for it. Per-school, a 5k-student school&#39;s attendance is ~9M rows/yr — small indexes, good plans, fast reports. <strong>Biggest single win given 15+ report types.</strong></td>
+</tr>
+<tr>
+<td><strong>Migration fan-out is tractable</strong></td>
+<td>30–100 schemas, not 10,000 tenants. Parallelised, advisory-locked, minutes. This was the original objection and it evaporates at this tenant count.</td>
+</tr>
+<tr>
+<td><strong>Blast radius</strong></td>
+<td>A missing <code>WHERE tenant_id</code> cannot leak School A&#39;s marks into School B. With 3k–10k-student schools, one leak is existential.</td>
+</tr>
+<tr>
+<td><strong>Per-school export / backup / offboarding</strong></td>
+<td><code>pg_dump -n school_x</code>. Enterprise contracts will ask for this.</td>
+</tr>
+<tr>
+<td><strong>Connections don&#39;t explode</strong></td>
+<td>All schemas live in <strong>one database</strong> → one pgx pool, <code>SET LOCAL search_path</code> per request. Database-per-school would explode connection counts; schema-per-school does not.</td>
+</tr>
+<tr>
+<td><strong>Cross-branch rollup still works</strong></td>
+<td>The trust-level &quot;all branches&quot; dashboard is a query <em>within</em> one schema across <code>branch_id</code>. No cross-schema UNION needed.</td>
+</tr>
+</tbody></table>
+<h3>Isolation tiers (built in now, sold later)</h3>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Who</th>
+<th>Shape</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Pool</strong> (default)</td>
+<td>Every school, 3k–10k</td>
+<td>Shared compute + shared RDS instance, own schema</td>
+</tr>
+<tr>
+<td><strong>Bridge</strong></td>
+<td>&gt;15k students or a perf SLA</td>
+<td>Shared compute, <strong>own RDS instance</strong>, identical schema code</td>
+</tr>
+<tr>
+<td><strong>Silo</strong></td>
+<td>Trust contractually demanding dedicated infra</td>
+<td>Own VPC/RDS/tasks, own Terraform workspace, priced 3–4×</td>
+</tr>
+</tbody></table>
+<p>Promotion between tiers is <code>UPDATE control.tenants SET dsn = &#39;...&#39;</code> — <strong>not a
+refactor</strong> — because all tenant access goes through <code>TenantResolver</code>, which
+returns <code>(pool, schema)</code>. Never introduce a global <code>*pgxpool.Pool</code> for tenant data.</p>
+<h3>⚠️ The pgx footgun (already handled — do not undo)</h3>
+<p>With schema-per-tenant and <code>SET search_path</code>, pgx&#39;s implicit prepared-statement
+cache is a <strong>cross-tenant data-leak bug</strong>: the cache is keyed on SQL text, so a
+statement prepared while <code>search_path=school_a</code> can be reused when
+<code>search_path=school_b</code> and still read school A&#39;s tables.</p>
+<p>Fix in place: <code>DefaultQueryExecMode = QueryExecModeExec</code>,
+<code>StatementCacheCapacity = 0</code>, <code>DescriptionCacheCapacity = 0</code>
+(<code>internal/platform/database/postgres.go</code>). Costs one extra round trip per query.
+Do not &quot;optimise&quot; this away.</p>
+<hr>
+<h2>6. Infrastructure — three stages</h2>
+<h3>Why AWS (decision changed mid-planning)</h3>
+<p>The first recommendation was DigitalOcean Bangalore on raw cost (~50% cheaper).
+It was changed to <strong>AWS ap-south-1 (Mumbai)</strong> for two reasons that outweigh price:</p>
+<ol>
+<li><strong>Procurement optics / DPDP Act 2023.</strong> Schools and trusts ask &quot;where is our
+data&quot;. &quot;AWS Mumbai&quot; ends the conversation; &quot;DigitalOcean Bangalore&quot; starts one.</li>
+<li><strong>AWS Activate credits</strong> ($1k–$5k self-serve, $25k–$100k via accelerator/VC)
+make year one effectively free. Apply the day you incorporate.</li>
+</ol>
+<p><strong>Hetzner was rejected for production: no India region.</strong> It remains the right
+choice for the pre-funding demo, where latency is irrelevant.</p>
+<h3>Stage D — Demo / pre-funding · <strong>$0–8/mo</strong></h3>
+<p>Goal: a live URL you can show a principal at 11 AM on a Tuesday <strong>without a cold
+start</strong>. This rules out most free serverless tiers (Render free spins down after
+15 min idle, Supabase free pauses after a week, Neon autosuspends — each costs a
+20-second dead screen in front of a buyer).</p>
+<p><strong>One small VPS running the exact <code>docker-compose.yml</code> that later runs on EC2.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Choice</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Compute</td>
+<td>Hetzner CX32 (4 vCPU / 8 GB)</td>
+<td>~$7.50/mo</td>
+</tr>
+<tr>
+<td>Alternative</td>
+<td>Oracle Cloud Always Free (4 ARM OCPU / 24 GB, <strong>has Mumbai + Hyderabad</strong>)</td>
+<td>$0 (capacity flaky; take it if you get it)</td>
+</tr>
+<tr>
+<td>Postgres 17, Redis, Go API, workers, Next.js</td>
+<td>Containers in compose</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>Reverse proxy + TLS</td>
+<td>Caddy (auto Let&#39;s Encrypt)</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>DNS / CDN / WAF</td>
+<td>Cloudflare free</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>Object storage</td>
+<td>Cloudflare R2 (10 GB free, zero egress)</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>Mobile</td>
+<td>Expo Go + EAS Update (no store submission yet)</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>Payments / WhatsApp / email</td>
+<td>Razorpay <strong>test mode</strong>, Meta Cloud API <strong>test number</strong>, Resend free</td>
+<td>$0</td>
+</tr>
+<tr>
+<td>Errors / uptime / backups</td>
+<td>Sentry free, Uptime Kuma, nightly <code>pg_dump</code> → R2 via cron</td>
+<td>$0</td>
+</tr>
+</tbody></table>
+<p><strong>Demo seed data:</strong> 2 schools × 3 branches × ~400 students, one full academic year
+of attendance/marks/fees backfilled. Enough that reports look alive, small enough
+that the DB is &lt;200 MB. Keep a separate <code>seed:loadtest</code> target for 10k students —
+needed before Stage S, not now.</p>
+<p><strong>Deliberately skipped at Stage D:</strong> Terraform, Multi-AZ, read replicas, RDS
+Proxy, k8s. None of it changes application code.</p>
+<h3>Stage P — Pilot (first 1–2 paying schools) · <strong>$30–60/mo</strong></h3>
+<ul>
+<li>VPS → Hetzner CCX23 dedicated (4 vCPU / 16 GB) or DO Bangalore 8 GB for latency</li>
+<li>Postgres still in compose, but <strong>WAL archiving + hourly <code>pg_dump</code> to R2 +
+weekly restore drill</strong></li>
+<li>Optional read-only Postgres replica container if marks-day hurts</li>
+<li>Razorpay live, verified WhatsApp business number, DLT-registered SMS sender</li>
+<li>Real EAS builds → Play Store ($25) / App Store ($99/yr)</li>
+</ul>
+<p><strong>Leave Stage P when any one of:</strong> 3rd paying school · &gt;8k total students · a
+contract demanding an uptime SLA or data residency · funding/Activate credits.</p>
+<h3>Stage S — Production on AWS ap-south-1</h3>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Service</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Compute (S1)</td>
+<td><strong>EC2 + Docker Compose</strong></td>
+<td>Not Fargate, not EKS. Same compose file.</td>
+</tr>
+<tr>
+<td>Compute (S2)</td>
+<td><strong>ECS Fargate</strong> (api / worker / scheduler)</td>
+<td>No control-plane fee, no node babysitting. EKS only if you need k8s primitives.</td>
+</tr>
+<tr>
+<td>Postgres</td>
+<td><strong>RDS</strong> Multi-AZ + read replica</td>
+<td>PITR + automated failover is the thing worth paying for.</td>
+</tr>
+<tr>
+<td>Redis</td>
+<td><strong>ElastiCache (Valkey engine)</strong></td>
+<td>~20% cheaper than Redis OSS engine.</td>
+</tr>
+<tr>
+<td>Files</td>
+<td><strong>S3 + CloudFront</strong></td>
+<td>See egress trap below.</td>
+</tr>
+<tr>
+<td>Queue</td>
+<td><strong>Keep Asynq on Redis</strong></td>
+<td>Not SQS — portability + built-in cron/retries.</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td>SSM Parameter Store (free) at first; Secrets Manager later</td>
+<td></td>
+</tr>
+<tr>
+<td>Email</td>
+<td>SES ($0.10/1000)</td>
+<td></td>
+</tr>
+<tr>
+<td>LB</td>
+<td>ALB + ACM certs</td>
+<td>WebSocket-capable.</td>
+</tr>
+<tr>
+<td>DNS/WAF</td>
+<td><strong>Keep Cloudflare in front</strong></td>
+<td>Free WAF/DDoS beats Route53 + AWS WAF at this stage.</td>
+</tr>
+<tr>
+<td>Logs</td>
+<td>CloudWatch, 14-day retention → self-hosted Grafana stack if it bills badly</td>
+<td></td>
+</tr>
+<tr>
+<td>Registry/CI</td>
+<td>ECR + GitHub Actions <strong>OIDC</strong> (no long-lived keys)</td>
+<td></td>
+</tr>
+</tbody></table>
+<p><strong>Cost (USD/mo, on-demand):</strong></p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>S1: 5 schools / 25k students</th>
+<th>S2: 30 schools / 180k students</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Fargate (api ×2, worker ×2 Spot, scheduler ×1)</td>
+<td>~$150</td>
+<td>~$500</td>
+</tr>
+<tr>
+<td>RDS Multi-AZ + read replica + storage</td>
+<td><code>m7g.large</code> MAZ $208 + replica $104 + $30 = <strong>$342</strong></td>
+<td><code>m7g.2xlarge</code> MAZ $830 + 2 replicas $420 + $115 = <strong>$1,365</strong></td>
+</tr>
+<tr>
+<td>ElastiCache</td>
+<td>~$75</td>
+<td>~$200</td>
+</tr>
+<tr>
+<td>ALB + data</td>
+<td>~$30</td>
+<td>~$150</td>
+</tr>
+<tr>
+<td>S3 + CloudFront</td>
+<td>~$60</td>
+<td>~$300</td>
+</tr>
+<tr>
+<td><strong>NAT Gateway</strong> ⚠️</td>
+<td>~$70</td>
+<td>~$100</td>
+</tr>
+<tr>
+<td>SES / ECR / SSM / CloudWatch</td>
+<td>~$45</td>
+<td>~$160</td>
+</tr>
+<tr>
+<td>Cloudflare</td>
+<td>$20</td>
+<td>$20</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td><strong>~$800</strong></td>
+<td><strong>~$2,800</strong></td>
+</tr>
+</tbody></table>
+<p>At ₹120/student/yr: S1 ≈ $3k/mo revenue (infra 26% — acceptable while credits
+cover it), S2 ≈ $21k/mo revenue (infra 13% — healthy).</p>
+<p><strong>Three AWS traps to design around:</strong></p>
+<ol>
+<li><strong>NAT Gateway</strong> — $33/AZ/mo <em>plus</em> $0.045/GB processed. Add VPC Gateway
+Endpoints for S3 and Interface Endpoints for ECR/Secrets immediately, or run
+tasks in public subnets behind strict SGs.</li>
+<li><strong>S3 egress $0.109/GB</strong> — parent apps hammer student photos. Serve everything
+through CloudFront (first 1 TB/mo free forever); never hand out raw <code>s3://</code>
+URLs; <code>Cache-Control: max-age=31536000</code> on immutable media. If media egress
+dominates, keep public media on R2 (zero egress) — it is a config change.</li>
+<li><strong>RDS Proxy</strong> ($0.015/vCPU-hr) once past ~20 schools, or Fargate task churn
+walks into <code>max_connections</code>. Take a Savings Plan on RDS after two weeks of
+stable sizing — RDS is ~45% of the bill.</li>
+</ol>
+<h3>Portability rules (why migration is a weekend, not a rewrite)</h3>
+<p>Non-negotiable from commit 1 — all cheap now, expensive to retrofit:</p>
+<ol>
+<li>Schema-per-school + <code>TenantResolver</code> <strong>even with 2 demo schools</strong></li>
+<li>All config via env vars; zero hardcoded hosts</li>
+<li><strong>S3 API only</strong> (<code>aws-sdk-go-v2</code> with custom endpoint) — never R2-specific SDKs</li>
+<li>Migrations from <code>000001</code>, applied per schema, <strong>never manual SQL</strong></li>
+<li>Attendance + notification_log partitioned by month from the first migration</li>
+<li><strong>No platform-native services</strong> — no Lambda handlers, no DynamoDB, no Cognito,
+no Step Functions, no Vercel-only APIs</li>
+<li>Asynq on Redis, not SQS</li>
+<li>Structured JSON logs to stdout + OTel SDK</li>
+</ol>
+<h3>Stage S migration runbook</h3>
+<ol>
+<li>Terraform the target (VPC, ECS, RDS, ElastiCache, ALB+ACM, S3, ECR, SSM)</li>
+<li>Push images to ECR (same Dockerfiles, tag = git SHA)</li>
+<li><code>migrate up</code> per schema against fresh RDS — proves migrations are replayable</li>
+<li><code>rclone sync r2:bucket s3:bucket</code> days early, re-sync delta at cutover</li>
+<li><strong>Dry run twice</strong>: restore last night&#39;s dump into RDS, point a staging ALB at
+it, run smoke + a real report</li>
+<li><strong>Cutover</strong> Sunday night: drop Cloudflare DNS TTL to 60s a day prior →
+maintenance page → final <code>pg_dump</code>/<code>pg_restore</code> (a few GB = 20–40 min) →
+rclone delta → flip DNS → smoke. <strong>Realistic window: 60–90 min.</strong></li>
+<li><strong>Rollback</strong> = keep the VPS untouched for 7 days; flip DNS back</li>
+<li>Post-cutover: RDS PITR + snapshots, CloudWatch alarms, VPC endpoints, Savings Plan</li>
+</ol>
+<p>Use logical replication for near-zero downtime <strong>only if</strong> the dump exceeds ~50 GB.</p>
+<h3>Cost trajectory summary</h3>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Scale</th>
+<th>Monthly</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>D — Demo</td>
+<td>2 seeded schools, ~800 fake students</td>
+<td><strong>$0–8</strong></td>
+</tr>
+<tr>
+<td>P — Pilot</td>
+<td>1–2 real schools, 3–8k students</td>
+<td><strong>$30–60</strong></td>
+</tr>
+<tr>
+<td>S1 — Production</td>
+<td>5 schools, 25k students</td>
+<td><strong>~$800</strong> (likely $0 net with Activate credits)</td>
+</tr>
+<tr>
+<td>S2 — Growth</td>
+<td>30 schools, 180k students</td>
+<td><strong>~$2,800</strong></td>
+</tr>
+</tbody></table>
+<hr>
+<h2>7. System architecture</h2>
+<pre class="mermaid">flowchart TB
+    subgraph Clients
+        W["Web — Next.js<br/>Admin / Accountant / Teacher / Librarian"]
+        M["Mobile — Expo RN<br/>role-aware: Parent / Student / Teacher / Admin"]
+        WA["WhatsApp<br/>parents & staff"]
+    end
+
+    CF["Cloudflare — DNS · CDN · WAF · DDoS"]
+    RP["Caddy (Stage D/P) / ALB (Stage S)"]
+
+    subgraph API["Go / Gin modular monolith"]
+        MW["Middleware: JWT verify → tenant resolve → RBAC → audit"]
+        H["Module handlers → services → repositories"]
+        WS["WebSocket hub — chat · live notifications"]
+        BOT["Bot orchestrator — NL → report query"]
+    end
+
+    WRK["Asynq workers<br/>notifications · reports · reminders · gov-sync"]
+
+    PG[("PostgreSQL 17<br/>schema per school · branch RLS<br/>partitioned attendance & logs")]
+    RD[("Redis — cache · queue · pubsub · ratelimit")]
+    OS[("R2 / S3 — docs · media · certificates")]
+
+    subgraph Ext["Third parties"]
+        RZP["Razorpay"]
+        WAC["WhatsApp Cloud API"]
+        SMS["MSG91 — SMS/DLT"]
+        PUSH["Expo Push"]
+        LLM["LLM API"]
+        GOV["UDISE+ · APAAR · DigiLocker"]
+    end
+
+    W --> CF
+    M --> CF
+    CF --> RP --> MW --> H
+    RP --> WS
+    WA --> WAC
+    WAC -- webhook --> BOT
+    BOT --> H
+    BOT --> LLM
+
+    H --> PG
+    H --> RD
+    H --> OS
+    H -- enqueue --> RD
+    RD -- dequeue --> WRK
+    WRK --> PG
+    WRK --> WAC
+    WRK --> SMS
+    WRK --> PUSH
+    WRK --> GOV
+    WRK --> OS
+
+    H --> RZP
+    RZP -- webhook --> RP
+    RD -. pubsub .-> WS
+</pre>
+<hr>
+<h2>8. Module inventory (37 flows, all mapped)</h2>
+<p>Full Mermaid flowcharts exist for each. Grouped as built:</p>
+<p><strong>A. Foundation (5)</strong> — Auth+RBAC · School onboarding &amp; multi-branch · Session &amp;
+Batch · e-Records · System Settings</p>
+<p><strong>B. Core Academic (9)</strong> — Student Management (enquiry→enrolment) · Academics
+(structure + promotion) · Timetable Generator · Attendance · Homework ·
+Examination · Online Examination (CBT) · Library · Certificates &amp; ID cards</p>
+<p><strong>C. Financial (7)</strong> — Fee Collection · Online Fee Payment · Income · Expense ·
+Payroll · Money Map · Passbook</p>
+<blockquote>
+<p><strong>Critical design note:</strong> these seven are <strong>not independent modules</strong>. They are
+seven views over <strong>one double-entry ledger</strong> (<code>ledger_entries</code> with <code>account_id</code>,
+<code>debit</code>, <code>credit</code>, <code>ref_type</code>, <code>ref_id</code>, <code>branch_id</code>). Every financial action
+posts a balanced pair. Money Map is the aggregation query; Passbook is the
+chronological query. Building them as separate tables is exactly how the
+incumbents end up with reports that do not reconcile. <strong>Build the ledger first,
+in R3, before Fee Collection.</strong></p>
+</blockquote>
+<p><strong>D. Admin / HR / Ops (6)</strong> — HR &amp; staff lifecycle · Staff Attendance · Teacher
+Leave · Transport · Hostel · Inventory</p>
+<p><strong>E. Communication / Engagement (8)</strong> — Notification Service (unified) · Notice
+Board · Chat · Social Post · Video Class · Front CMS &amp; Website · Mobile app shell
+(one role-aware app) · Reports &amp; Report Builder</p>
+<p><strong>F. AI (2)</strong> — WhatsApp AI Bot · AI Support Bot</p>
+<blockquote>
+<p><strong>Guardrail for both AI modules:</strong> the LLM <strong>never writes SQL</strong>. It selects from
+a registry of parameterised queries; RBAC is enforced <em>after</em> intent resolution,
+not by the model. Every prompt, resolved query and result is written to
+<code>audit_log</code>.</p>
+</blockquote>
+<p><strong>Two deliberate consolidations vs the incumbent:</strong></p>
+<ul>
+<li>SMS/WhatsApp/Push/Email → one Notification Service (SMS is a channel, not a module)</li>
+<li>4 mobile apps → 1 role-aware app</li>
+</ul>
+<p><strong>Role → mobile surface map:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Surfaces</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Parent</td>
+<td>Children switcher, fees + online pay, attendance, marks/report card, homework, timetable, notices, chat with class teacher, transport live track, leave request</td>
+</tr>
+<tr>
+<td>Student</td>
+<td>Attendance, marks, homework submit, timetable, online exam, library, notices, social feed</td>
+</tr>
+<tr>
+<td>Teacher</td>
+<td>Mark attendance, homework create/evaluate, marks entry, timetable + substitutions, apply leave, chat, notices, video class</td>
+</tr>
+<tr>
+<td>Admin / Accountant</td>
+<td>Dashboard KPIs, fee collection, approvals, defaulter list, staff attendance, quick reports, broadcast</td>
+</tr>
+</tbody></table>
+<hr>
+<h2>9. Differentiating features (not in the incumbent&#39;s brochure)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Feature</th>
+<th>Problem solved</th>
+<th>Why competitors are weak</th>
+<th>Complexity</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>Compliance Autopilot</strong> — APAAR generation/linking, UDISE+ prep + validation, DigiLocker issuance</td>
+<td>Mandatory for Cl. 9/11 registration and Cl. 10/12 boards from 2026; done today as manual Excel + portal entry</td>
+<td>Incumbents ship a CSV export button. Nobody owns pre-validate → fix in-app → submit → reconcile rejections → per-student status. Requires maintenance against changing government schemas.</td>
+<td><strong>High</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>NEP 2020 Holistic Progress Card engine</strong> — configurable rubrics, multi-rater (peer/self/parent), competency mapping</td>
+<td>NEP replaces marks-only cards; schools produce them in Word today</td>
+<td>Needs a rubric engine, not a report template. Retrofitting into a 10-year-old marks→grade schema is genuinely hard. <strong>Greenfield advantage.</strong></td>
+<td><strong>High</strong></td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Fee Recovery Engine</strong> — defaulter prediction + automated dunning ladder + self-serve payment plans</td>
+<td>Fee collection is the #1 pain a principal pays to fix; 10–20% overdue is normal</td>
+<td>Everyone has &quot;send reminder&quot;. Nobody scores <em>who</em> will default (payment history, sibling behaviour, attendance drop, past bounce) or sequences escalation automatically.</td>
+<td><strong>Medium</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>Teacher AI Co-pilot</strong> — question paper generation from syllabus + blueprint, lesson plans, HPC remark drafting, rubric generation, answer-sheet OCR</td>
+<td>Teachers lose 6–10 hrs/week to paperwork; 40 students × 3 terms of remarks is pure drudgery</td>
+<td>Teachmint&#39;s EduAI is tied to their hardware. Remark generation <strong>grounded in that student&#39;s actual attendance/marks/homework record</strong> is something only the ERP can do — generic ChatGPT cannot.</td>
+<td><strong>Medium</strong></td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>Student Risk Radar</strong> — early warning on dropout, academic decline, attendance erosion, fee-driven exit</td>
+<td>Schools discover problems when a student leaves; retention is revenue</td>
+<td>PowerSchool does this at enterprise price; Indian mid-market does not. All signals already in Postgres. <strong>Starts as a transparent weighted score — no ML infra needed.</strong></td>
+<td><strong>Medium</strong></td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>Transactional WhatsApp</strong> — pay fees, apply/approve leave, request TC, approve expenses, accept substitutions</td>
+<td>Parents in tier-2/3 India don&#39;t install apps or remember passwords; WhatsApp has ~100% adoption</td>
+<td>Every vendor treats WhatsApp as an outbound pipe. Two-way needs phone-identity binding, per-role RBAC on the bot, idempotent execution. <strong>This overtakes the incumbent&#39;s one genuine edge.</strong></td>
+<td><strong>Medium</strong></td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>Admissions CRM</strong> — funnel, source attribution, AI lead scoring, follow-up automation, seat/waitlist forecasting</td>
+<td>Admissions season <em>is</em> the revenue event; run on a register and a WhatsApp group today</td>
+<td>CRM thinking in a domain that has never had it. The one module the school <em>owner</em> cares about personally.</td>
+<td><strong>Medium</strong></td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>Transport Safety Suite</strong> — live GPS + ETA, geofence board/deboard alerts, driver behaviour scoring, document-expiry compliance, SOS</td>
+<td>Highest-emotion issue for parents; regulatory exposure post-incident</td>
+<td>Competitors resell a disconnected third-party GPS vendor. Native means &quot;Aarav boarded at 7:42&quot; lands in the same app as his marks.</td>
+<td><strong>Medium</strong></td>
+</tr>
+</tbody></table>
+<p><strong>Sequencing logic:</strong> lead sales with #1 and #2 (deadline-driven compliance, not
+preference). Close with #3 and #7 (ROI story). Demo with #4 and #5. #6 is
+defensive and non-optional.</p>
+<p><strong>Deliberately excluded:</strong> LMS/content library (Teachmint has funding + hardware;
+unwinnable head-on), fee financing/lending (needs an NBFC partner), biometric
+hardware (capex + field support), generic AI chatbot (only grounded AI is hard to copy).</p>
+<hr>
+<h2>10. Build roadmap</h2>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Modules</th>
+<th>Why this order</th>
+<th>Effort</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>R0</strong> ✅ <strong>DONE</strong></td>
+<td>Repo scaffold both sides, Docker Compose, CI-ready, control schema + <code>TenantResolver</code>, per-schema migrations, <strong>Auth + RBAC</strong>, school/branch onboarding, System Settings base, audit log, object storage, Notification skeleton, OTel/Sentry hooks</td>
+<td>Nothing else can be built or tested without tenancy, identity and permissions. The only phase that cannot be retrofitted.</td>
+<td>L</td>
+</tr>
+<tr>
+<td><strong>R1</strong> ⬅ <strong>NEXT</strong></td>
+<td>Session &amp; Batch, e-Records, <strong>Student Management</strong>, Academics structure</td>
+<td>Every downstream module keys off <code>student_id</code>, <code>class_section_id</code>, <code>session_id</code>. Also produces real seed data.</td>
+<td>L</td>
+</tr>
+<tr>
+<td><strong>R2</strong></td>
+<td><strong>Attendance</strong>, mobile app shell, Notice Board, push + WhatsApp outbound live</td>
+<td>First daily-use module and the reason parents install the app. Proves the whole stack end-to-end. Establishes adoption before asking parents to pay through it.</td>
+<td>M</td>
+</tr>
+<tr>
+<td><strong>R3</strong> ⟵ <em>demo cut line</em></td>
+<td><strong>Double-entry ledger core</strong>, Fee Collection, Online Fee Payment, Passbook, receipts</td>
+<td>The #1 buying reason. Ledger first so C3–C6 are views, not new tables. <strong>R0–R3 = sellable demo + pilot MVP.</strong></td>
+<td>L</td>
+</tr>
+<tr>
+<td><strong>R4</strong></td>
+<td>Timetable Generator, Homework, teacher app surfaces, substitution basics</td>
+<td>Teachers are the adoption bottleneck — if they don&#39;t log in, attendance rots. Timetable must precede exams and substitution.</td>
+<td>M</td>
+</tr>
+<tr>
+<td><strong>R5</strong></td>
+<td>Examination, Certificates &amp; ID cards, <strong>Report Builder</strong></td>
+<td>Exams need roster + attendance (eligibility) + fees (dues check). Report Builder lands here because it finally has three real datasets — and it is a prerequisite for the WhatsApp bot.</td>
+<td>L</td>
+</tr>
+<tr>
+<td><strong>R6</strong></td>
+<td>Income, Expense, HR, Staff Attendance, Teacher Leave, <strong>Payroll</strong>, Money Map</td>
+<td>One dependency chain: payroll needs staff attendance + approved leave; Money Map needs every ledger posting to exist. <strong>R0–R6 = full parity product.</strong></td>
+<td>L</td>
+</tr>
+<tr>
+<td><strong>R7</strong></td>
+<td><strong>APAAR + UDISE+ + DigiLocker Autopilot</strong>, <strong>NEP Holistic Progress Card</strong></td>
+<td>Needs complete student master (R1), attendance (R2), assessment (R5). First thing after parity because it is the switching trigger.</td>
+<td>L</td>
+</tr>
+<tr>
+<td><strong>R8</strong></td>
+<td>Fee Recovery Engine, Admissions CRM, <strong>Transactional WhatsApp</strong></td>
+<td>Pure workflow over existing data — best effort-to-revenue ratio. Needs the Report Builder registry (R5) and payment flows (R3) as action targets.</td>
+<td>M</td>
+</tr>
+<tr>
+<td><strong>R9</strong></td>
+<td>Library, Transport + Safety Suite, Hostel, Inventory</td>
+<td>Independently sellable add-ons; not every school buys them; none block anything. Mostly CRUD by this point.</td>
+<td>M</td>
+</tr>
+<tr>
+<td><strong>R10</strong></td>
+<td>Teacher AI Co-pilot, Student Risk Radar, AI Support Bot, Chat, Social Post</td>
+<td>Each is only as good as the data underneath. Risk Radar needs ≥1 term of history. Building early produces demos that fall over on real data.</td>
+<td>M</td>
+</tr>
+<tr>
+<td><strong>R11</strong></td>
+<td>Online Examination, Video Class, Front CMS &amp; Website</td>
+<td>Lowest value per unit effort. Ship when a customer asks.</td>
+<td>M</td>
+</tr>
+</tbody></table>
+<p><strong>Cut lines:</strong> demo = R0–R3 (Stage D) · first paying school = R0–R6 (Stage P) ·
+parity + wedge = R0–R8 (Stage S1) · full product = R0–R11.</p>
+<p><strong>Rule:</strong> one module fully done (BE + FE + RBAC + tests) before the next. Within a
+phase, modules may interleave; across phases, they may not.</p>
+<hr>
+<h2>11. What exists today (R0)</h2>
+<h3>11.1 <code>school-erp-backend/</code> — Go 1.26, Gin</h3>
+<pre><code>cmd/
+  api/         HTTP server
+  worker/      Asynq consumer (critical/default/low, weights 6/3/1)
+  migrate/     -target=control|tenants|all — fans out across every school schema
+  bootstrap/   creates the first platform admin
+internal/
+  config/           every Stage D→P→S difference lives here and nowhere else
+  httpx/            response envelope, request context, Actor, Tx accessor
+  middleware/       request id, recovery, logging, CORS, auth, tenant tx, RBAC, audit
+  modules/
+    auth/           login, refresh rotation + reuse detection, logout, change pw, me
+    rbac/           role → permission resolution, Redis-cached, explicit invalidation
+    tenant/         school provisioning, branches, roles
+  platform/
+    cache/          Redis: token denylist, permission cache, login throttle
+    database/       Cluster, TenantResolver, per-schema migrator, embedded SQL
+    storage/        S3 API only, presigned put/get
+  router/           the entire middleware chain, declared once
+pkg/
+  jwtx/ logger/ password/
+Dockerfile · docker-compose.yml · Makefile · .env.example
+</code></pre>
+<p><strong>Route groups — every future module registers into exactly one:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Chain</th>
+<th>Use for</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>public</code></td>
+<td>—</td>
+<td>login, refresh, gateway webhooks</td>
+</tr>
+<tr>
+<td><code>platform</code></td>
+<td>auth + platform-admin</td>
+<td>our console (school provisioning)</td>
+</tr>
+<tr>
+<td><code>protected</code></td>
+<td>auth + resolve tenant</td>
+<td>reads needing no transaction (<code>/auth/me</code>)</td>
+</tr>
+<tr>
+<td><code>tenantScoped</code></td>
+<td>auth + resolve tenant + <strong>open tx</strong></td>
+<td>everything else</td>
+</tr>
+</tbody></table>
+<p><code>tenantScoped</code> opens <strong>one transaction per request</strong>, pinned to the school schema,
+committed only on 2xx. Repositories take <code>httpx.Tx(c)</code>, <strong>never a pool</strong> — this is
+what makes it structurally impossible for one request to touch two schools.</p>
+<p><strong>Endpoints implemented:</strong></p>
+<pre><code>POST   /api/v1/auth/login            public
+POST   /api/v1/auth/refresh          public
+POST   /api/v1/auth/logout           protected
+POST   /api/v1/auth/change-password  protected
+GET    /api/v1/auth/me               protected
+POST   /api/v1/schools               platform
+GET    /api/v1/schools               platform
+GET    /api/v1/branches              tenantScoped · tenant.read
+POST   /api/v1/branches              tenantScoped · tenant.manage
+GET    /api/v1/roles                 tenantScoped · role.read
+GET    /healthz  GET /readyz
+</code></pre>
+<p><strong>Migrations shipped:</strong></p>
+<ul>
+<li><code>control/000001_init</code> — tenants, permissions, users, refresh_tokens,
+<strong>partitioned</strong> audit_log, <code>ensure_monthly_partitions()</code></li>
+<li><code>control/000002_seed_permissions</code> — 9 R0 permission codes</li>
+<li><code>tenant/000001_init</code> — branches, roles, role_permissions, settings,
+<code>current_branch_scope()</code>, <strong>8 seeded system roles</strong></li>
+<li><code>tenant/000002_seed_role_permissions</code> — default grants per role</li>
+</ul>
+<p><strong>Security properties implemented (do not regress):</strong></p>
+<ul>
+<li>argon2id (19 MiB, t=2, p=1) password hashing</li>
+<li>Timing-equalised login (dummy hash on user-not-found) — <strong>has a test asserting
+the dummy hash actually reaches argon2</strong>, because a malformed one would
+short-circuit and restore the enumeration oracle</li>
+<li>Account lockout (5 attempts) + per-IP throttle</li>
+<li>Refresh token stored as SHA-256; replay revokes the whole family</li>
+<li>Access-token denylist in Redis on logout</li>
+<li>Password change revokes all sessions</li>
+<li>Async audit log (never blocks or fails a request)</li>
+</ul>
+<p><strong>Verified:</strong> <code>go build ./...</code> clean · <code>go vet ./...</code> clean · <code>go test ./...</code>
+passing (password, jwtx, dummy-hash timing).
+<strong>NOT verified:</strong> never run against a live Postgres — no Docker in the build
+environment. <strong>Migrations and provisioning are unexecuted.</strong></p>
+<h3>11.2 <code>school-erp-frontend/</code> — Turborepo, npm workspaces</h3>
+<pre><code>apps/web       Next.js 15 App Router, React 19, Tailwind v4, TanStack Query
+apps/mobile    Expo SDK 57 (React 19.2.3 / RN 0.86.0), expo-router, one role-aware app
+packages/types       wire types mirroring Go DTOs + PermissionCode union + can()/canAtScope()
+packages/api-client  ApiClient (transport, auth, refresh-and-replay, timeouts), ApiError, endpoints
+</code></pre>
+<p><strong>Web screens:</strong> <code>/login</code> · <code>/dashboard</code> · <code>/branches</code> (list + create, permission-gated)
+<strong>BFF routes:</strong> <code>/api/auth/login</code> · <code>/api/auth/refresh</code> · <code>/api/auth/logout</code>
+<strong>Mobile screens:</strong> <code>login</code> · <code>(tabs)/index</code>, role-filtered tab set</p>
+<p><strong>Auth model differs by platform, deliberately:</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Access token</th>
+<th>Refresh token</th>
+<th>Refresh path</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>web</td>
+<td>React memory (never localStorage)</td>
+<td><strong>httpOnly <code>erp_rt</code> cookie</strong></td>
+<td>Next BFF route → Go</td>
+</tr>
+<tr>
+<td>mobile</td>
+<td>memory + keychain</td>
+<td>OS keychain (<code>expo-secure-store</code>)</td>
+<td>direct to Go</td>
+</tr>
+</tbody></table>
+<p>Web&#39;s refresh token is unreadable by JS, so XSS cannot lift a 30-day session.
+Mobile has no httpOnly equivalent, so the keychain is the boundary. <code>ApiClient</code>
+accepts a <code>refreshHandler</code> override — the one seam serving both models.</p>
+<p><strong>⚠️ Single-flight refresh is load-bearing, not an optimisation.</strong> The backend
+revokes an entire token family on replay. A dashboard firing six queries on mount
+with an expired token would send six refreshes; five present a token the first
+already rotated; the backend correctly reads that as theft and signs the user out.
+The in-flight promise in <code>packages/api-client/src/client.ts</code> collapses them to one.
+<strong>Rotating refresh + reuse detection is unusable on a data-dense admin screen
+without this.</strong></p>
+<p><strong>⚠️ UI gates on permissions, never on role.</strong> Schools edit roles at runtime, so
+<code>role === &#39;accountant&#39;</code> goes stale the first time a school clones a role. See
+<code>apps/web/src/lib/nav.ts</code>. <strong>UI gating is convenience; the API gate is the security
+boundary</strong> — every route is re-checked server-side.</p>
+<p><strong>Verified:</strong> <code>tsc --noEmit</code> clean × 4 workspaces · <code>next build</code> succeeds (10 routes).
+<strong>NOT verified:</strong> never run against the live Go API. The wire contract is
+hand-maintained (TS types mirror Go DTOs) and unverified at runtime.</p>
+<p><strong>Known gotcha:</strong> never hand-pin <code>react</code> or <code>react-native</code> in <code>apps/mobile</code> —
+always let <code>npx expo install</code> resolve the matrix. A hand-pinned React 18 (Expo)
+against React 19 (Next) produced duplicate React copies and a
+<code>useContext of null</code> prerender failure. Recurs on every Expo SDK bump.</p>
+<hr>
+<h2>12. Local development setup</h2>
+<h3>Already present on this machine</h3>
+<p>Go 1.26.5 · Node 24.18.0 · npm 11.16.0 · Git 2.37.3 · OpenSSL 1.1.1q (Git Bash) ·
+WSL2 (default version 2)</p>
+<h3>Must install</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Tool</th>
+<th>Why</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>Docker Desktop for Windows</strong> (WSL2 backend)</td>
+<td><strong>The blocker.</strong> Runs Postgres 17 + Redis + the full compose stack. Nothing has been executed against a real database yet.</td>
+<td>docker.com/products/docker-desktop · enable WSL2 integration</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>A Postgres client</strong></td>
+<td>Inspecting schemas, verifying per-school isolation</td>
+<td>DBeaver (free) or TablePlus, or <code>psql</code> from the Postgres 17 Windows installer</td>
+</tr>
+</tbody></table>
+<h3>Strongly recommended</h3>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Expo Go</strong> app (Android/iOS)</td>
+<td>Run the mobile app on a real phone with zero native toolchain</td>
+</tr>
+<tr>
+<td>VS Code extensions: Go (golang.go), ESLint, Prettier, Tailwind CSS IntelliSense</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>RedisInsight</strong> or <code>redis-cli</code></td>
+<td>Inspect the permission cache and token denylist</td>
+</tr>
+<tr>
+<td><strong>Bruno</strong> or Postman</td>
+<td>Endpoint testing (curl works too — smoke tests are in the READMEs)</td>
+</tr>
+</tbody></table>
+<h3>Not needed</h3>
+<p>Android Studio / Xcode (only for native builds; Expo Go covers development) ·
+Kubernetes / minikube · Terraform (Stage S only) · pnpm (npm workspaces in use)</p>
+<h3>If you want to avoid Docker</h3>
+<p>Install Postgres 17 natively + Memurai (Redis-compatible for Windows) or run
+Redis inside WSL2, then point <code>DATABASE_URL</code> / <code>REDIS_URL</code> at them and run
+<code>make migrate-control &amp;&amp; make migrate-tenants &amp;&amp; make run</code>. <strong>Docker Desktop is
+still the recommended path</strong> — the compose file is identical to what runs on the
+Stage D VPS and Stage S EC2 box, so it is the environment you are actually
+deploying.</p>
+<h3>First run</h3>
+<pre><code class="language-bash"># ── backend ────────────────────────────────────────────────
+cd school-erp-backend
+cp .env.example .env
+make keys                     # RS256 keypair → ./secrets (gitignored)
+make up                       # postgres + redis + migrate + api + worker
+go run ./cmd/bootstrap -email you@example.com -password &#39;a-long-password&#39; -name &#39;Platform Admin&#39;
+
+# ── frontend ───────────────────────────────────────────────
+cd ../school-erp-frontend
+npm install
+cp apps/web/.env.example apps/web/.env.local
+npm run web                   # http://localhost:3000
+</code></pre>
+<h3>Smoke test — RUN THIS BEFORE R1</h3>
+<p>This is the first execution of the SQL migrations and the provisioning flow. If
+either has a defect, this surfaces it in ~5 minutes; discovering it after R1&#39;s
+student tables depend on it is far more expensive.</p>
+<pre><code class="language-bash"># 1. platform admin logs in → capture access_token
+curl -s localhost:8080/api/v1/auth/login -H &#39;content-type: application/json&#39; \
+  -d &#39;{&quot;identifier&quot;:&quot;you@example.com&quot;,&quot;password&quot;:&quot;a-long-password&quot;}&#39;
+
+# 2. provision a school — creates schema, runs migrations, seeds 8 roles,
+#    creates primary branch + the school&#39;s first super_admin
+curl -s localhost:8080/api/v1/schools \
+  -H &quot;authorization: Bearer $PLATFORM_TOKEN&quot; -H &#39;content-type: application/json&#39; \
+  -d &#39;{&quot;name&quot;:&quot;Delhi Public School Ranchi&quot;,&quot;slug&quot;:&quot;dps-ranchi&quot;,
+       &quot;branch_name&quot;:&quot;Main Campus&quot;,&quot;branch_code&quot;:&quot;MAIN&quot;,
+       &quot;admin_name&quot;:&quot;Principal&quot;,&quot;admin_email&quot;:&quot;principal@dps.example&quot;,
+       &quot;admin_password&quot;:&quot;another-long-password&quot;}&#39;
+
+# 3. that school&#39;s admin logs in and sees only their own schema
+curl -s localhost:8080/api/v1/branches -H &quot;authorization: Bearer $SCHOOL_TOKEN&quot;
+
+# 4. web: sign in as the school admin → /branches → add a branch
+</code></pre>
+<p>Also verify in the DB: <code>\dn</code> should show <code>control</code> and <code>school_dps_ranchi</code>; the
+school&#39;s <code>roles</code> table should contain 8 rows.</p>
+<h3>Not yet done — do these</h3>
+<ul>
+<li><strong><code>git init</code> in both repos</strong> (neither is under version control yet) and make the
+R0 commit</li>
+<li>GitHub Actions workflow (build → test → image)</li>
+<li><code>.env</code> files are not created, only <code>.env.example</code></li>
+</ul>
+<hr>
+<h2>13. Where to resume</h2>
+<p><strong>Immediate next step: R1.</strong></p>
+<p>Modules: Session &amp; Batch Management · e-Records · <strong>Student Management
+(enquiry → admission → enrolment)</strong> · Academics structure (classes, sections,
+subjects, teacher assignment, promotion).</p>
+<p><strong>Before writing R1 code:</strong></p>
+<ol>
+<li>Run the smoke test in section 12. Fix anything it surfaces.</li>
+<li><code>git init</code> + commit R0 in both repos.</li>
+</ol>
+<p><strong>When building R1, follow the established patterns exactly:</strong></p>
+<ul>
+<li>New tenant tables → a new <code>internal/platform/database/sql/tenant/000003_*.up.sql</code></li>
+<li>New permissions → append to <code>control/00000N_seed_permissions.up.sql</code> <strong>and</strong> to
+the <code>PermissionCode</code> union in <code>packages/types/src/permissions.ts</code> in the same commit</li>
+<li>Backend module → <code>internal/modules/&lt;name&gt;/{model,repository,service,handler}.go</code></li>
+<li>Repositories take <code>pgx.Tx</code>, never a pool</li>
+<li>Register routes into <code>tenantScoped</code> with <code>middleware.RequirePermission(&quot;...&quot;)</code></li>
+<li>Frontend: types → <code>packages/types/src/&lt;module&gt;.ts</code>; API call →
+<code>packages/api-client/src/endpoints.ts</code> (screens never call <code>fetch</code> directly);
+screens → <code>apps/web/src/app/(app)/&lt;module&gt;/</code>; one <code>NAV</code> entry in <code>lib/nav.ts</code></li>
+<li>Tables with <code>branch_id</code> get an RLS policy using <code>current_branch_scope()</code></li>
+<li>Any table expected to exceed ~10M rows/year is partitioned by month <strong>in its
+first migration</strong></li>
+</ul>
+<p><strong>Open questions to resolve during R1:</strong></p>
+<ul>
+<li>Multi-tenant login: <code>control.users</code> currently enforces globally unique
+email/phone. A parent with children in two schools breaks this. Options: tenant
+selection screen after login, or scoping identifiers per tenant. Marked <code>TODO</code>
+in <code>control/000001_init.up.sql</code>.</li>
+<li>Admission number format — likely per-school configurable (<code>settings</code> table).</li>
+<li>Whether e-Records and Student Management share one <code>persons</code> table or stay
+separate for students vs staff.</li>
+</ul>
+<p><strong>Working agreement:</strong> phases are gated. Complete one, present it, wait for
+approval before the next. Do not pre-generate later phases. Report honestly what
+was verified versus what only compiles.</p>
+<hr>
+<h2>14. Decision log — reversals, so they are not re-argued</h2>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Originally</th>
+<th>Changed to</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Hosting</td>
+<td>DigitalOcean Bangalore</td>
+<td><strong>AWS ap-south-1</strong></td>
+<td>DPDP/procurement optics + Activate credits outweigh ~2× price</td>
+</tr>
+<tr>
+<td>Tenancy</td>
+<td>Shared schema + <code>tenant_id</code></td>
+<td><strong>Schema per school</strong></td>
+<td>Premise changed from &quot;many small tenants&quot; to &quot;few 3k–10k-student tenants&quot; — flips table size, blast radius, and per-school export</td>
+</tr>
+<tr>
+<td>MVP sizing</td>
+<td>&quot;~few hundred students, $85/mo&quot;</td>
+<td><strong>25k students, ~$800/mo</strong></td>
+<td>Original assumption was wrong; floor is 3k students <em>per school</em></td>
+</tr>
+<tr>
+<td>Infra staging</td>
+<td>Straight to AWS</td>
+<td><strong>Stage D → P → S</strong></td>
+<td>Demo must exist before funding; portability rules make migration a weekend</td>
+</tr>
+<tr>
+<td>Package manager</td>
+<td>pnpm</td>
+<td><strong>npm workspaces</strong></td>
+<td>pnpm not installed locally; switching later is one file</td>
+</tr>
+<tr>
+<td>Migration tool</td>
+<td>golang-migrate</td>
+<td><strong>hand-rolled (~120 lines)</strong></td>
+<td>golang-migrate assumes one schema with one version pointer; we need N schemas each with their own, under an advisory lock</td>
+</tr>
+<tr>
+<td>Mobile React version</td>
+<td>hand-pinned</td>
+<td><strong><code>npx expo install</code> resolves</strong></td>
+<td>Hand-pinning produced duplicate React copies and a build failure</td>
+</tr>
+</tbody></table>
+
+</main>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+</script>
+</body>
+</html>

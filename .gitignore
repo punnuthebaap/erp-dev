@@ -1,0 +1,30 @@
+# ─── secrets — never commit ───────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+secrets/
+
+# ─── dependencies / build output ──────────────────────────────────────────────
+node_modules/
+.next/
+dist/
+build/
+bin/
+.turbo/
+.expo/
+*.tsbuildinfo
+
+# ─── go ───────────────────────────────────────────────────────────────────────
+*.exe
+*.test
+*.out
+vendor/
+
+# ─── local / editor ───────────────────────────────────────────────────────────
+tmp/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

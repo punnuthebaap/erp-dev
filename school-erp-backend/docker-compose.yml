@@ -1,0 +1,85 @@
+# Stage D/P: this file IS the deployment. Stage S: the same images run on Fargate
+# with postgres/redis swapped for RDS/ElastiCache via env vars only.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: erp
+      POSTGRES_DB: erp
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - log_min_duration_statement=500
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp -d erp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["6379:6379"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    entrypoint: ["migrate", "-target=all"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://erp:erp@postgres:5432/erp?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+
+  api:
+    build: .
+    entrypoint: ["api"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://erp:erp@postgres:5432/erp?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_PRIVATE_KEY_PATH: /secrets/jwt_private.pem
+      JWT_PUBLIC_KEY_PATH: /secrets/jwt_public.pem
+    ports: ["8080:8080"]
+    volumes:
+      - ./secrets:/secrets:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+  worker:
+    build: .
+    entrypoint: ["worker"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgres://erp:erp@postgres:5432/erp?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

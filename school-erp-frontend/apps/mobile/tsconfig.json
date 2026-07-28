@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2022"],
+    "types": ["react", "expo"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@erp/types": ["../../packages/types/src/index.ts"],
+      "@erp/api-client": ["../../packages/api-client/src/index.ts"]
+    }
+  },
+  "include": ["app/**/*.ts", "app/**/*.tsx", "src/**/*.ts", "src/**/*.tsx"]
+}

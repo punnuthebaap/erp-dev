@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/school-erp/backend/internal/config"
+	"github.com/school-erp/backend/internal/middleware"
+	"github.com/school-erp/backend/internal/modules/auth"
+	"github.com/school-erp/backend/internal/modules/rbac"
+	"github.com/school-erp/backend/internal/modules/tenant"
+	"github.com/school-erp/backend/internal/platform/cache"
+	"github.com/school-erp/backend/internal/platform/database"
+	"github.com/school-erp/backend/internal/router"
+	"github.com/school-erp/backend/pkg/jwtx"
+	"github.com/school-erp/backend/pkg/logger"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		panic(err)
+	}
+	log := logger.New(cfg.App.LogLevel, cfg.App.Name+"-api")
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cluster, err := database.NewCluster(ctx, cfg.DB.URL, cfg.DB.MaxConns, cfg.DB.MinConns)
+	if err != nil {
+		log.Error("database connect failed", "error", err)
+		os.Exit(1)
+	}
+	defer cluster.Close()
+
+	redis, err := cache.New(ctx, cfg.Redis.URL)
+	if err != nil {
+		log.Error("redis connect failed", "error", err)
+		os.Exit(1)
+	}
+	defer redis.Close()
+
+	jwtMgr, err := jwtx.NewManager(cfg.JWT.PrivateKeyPath, cfg.JWT.PublicKeyPath, cfg.JWT.Issuer, cfg.JWT.AccessTTL)
+	if err != nil {
+		log.Error("jwt keys unreadable — run `make keys`", "error", err)
+		os.Exit(1)
+	}
+
+	resolver := database.NewTenantResolver(cluster, cfg.DB.MaxConns, cfg.DB.MinConns, 5*time.Minute)
+	rbacSvc := rbac.NewService(redis)
+	auditor := middleware.NewAuditor(cluster.Primary(), log, 1024)
+	defer auditor.Close()
+
+	authRepo := auth.NewRepository(cluster.Primary())
+	authSvc := auth.NewService(authRepo, jwtMgr, redis, resolver, rbacSvc, cfg)
+
+	tenantSvc := tenant.NewService(
+		tenant.NewControlRepository(cluster.Primary()),
+		tenant.NewRepository(),
+		resolver, log,
+	)
+
+	engine := router.New(router.Deps{
+		Cfg: cfg,
+		Log: log,
+		Auth: &middleware.Auth{
+			JWT: jwtMgr, Cache: redis, Tenants: resolver, RBAC: rbacSvc,
+		},
+		Auditor:       auditor,
+		AuthHandler:   auth.NewHandler(authSvc, redis),
+		TenantHandler: tenant.NewHandler(tenantSvc),
+		Health: func() error {
+			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			return cluster.Primary().Ping(hctx)
+		},
+	})
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.App.Port,
+		Handler:           engine,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	go func() {
+		log.Info("api listening", "port", cfg.App.Port, "env", cfg.App.Env)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("server failed", "error", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	log.Info("shutting down")
+
+	shutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutCtx); err != nil {
+		log.Error("graceful shutdown failed", "error", err)
+	}
+}
