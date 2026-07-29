@@ -24,7 +24,10 @@ export interface ClientOptions {
    * has to go through the Next.js BFF route instead of straight to Go. Mobile
    * leaves it unset and refreshes directly from secure storage.
    */
-  refreshHandler?: () => Promise<{ access_token: string; refresh_token: string } | null>;
+  refreshHandler?: () => Promise<{
+    access_token: string;
+    refresh_token: string;
+  } | null>;
   fetchImpl?: typeof fetch;
   defaultTimeoutMs?: number;
 }
@@ -145,10 +148,7 @@ export class ApiClient {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      opts.timeoutMs ?? this.defaultTimeoutMs,
-    );
+    const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.defaultTimeoutMs);
     opts.signal?.addEventListener('abort', () => controller.abort());
 
     try {

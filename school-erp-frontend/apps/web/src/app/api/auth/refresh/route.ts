@@ -32,7 +32,9 @@ export async function POST() {
     });
   } catch {
     return NextResponse.json(
-      { error: { code: 'network_error', message: 'Unable to reach the server' } },
+      {
+        error: { code: 'network_error', message: 'Unable to reach the server' },
+      },
       { status: 502 },
     );
   }

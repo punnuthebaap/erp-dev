@@ -51,7 +51,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
     (async () => {
       try {
-        const res = await fetch('/api/auth/refresh', { method: 'POST', cache: 'no-store' });
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          cache: 'no-store',
+        });
         if (!res.ok) throw new Error('no session');
 
         const body = (await res.json()) as { data?: { access_token: string } };
@@ -83,7 +86,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
     const body = (await res.json()) as {
       data?: Omit<LoginResponse, 'refresh_token'>;
-      error?: { code: string; message: string; fields?: Record<string, string> };
+      error?: {
+        code: string;
+        message: string;
+        fields?: Record<string, string>;
+      };
     };
 
     if (!res.ok || !body.data) {

@@ -36,7 +36,10 @@ export function setAuthFailureHandler(fn: () => void): void {
 }
 
 async function refreshViaBff() {
-  const res = await fetch('/api/auth/refresh', { method: 'POST', cache: 'no-store' });
+  const res = await fetch('/api/auth/refresh', {
+    method: 'POST',
+    cache: 'no-store',
+  });
   if (!res.ok) return null;
   const body = (await res.json()) as { data?: { access_token: string } };
   if (!body.data) return null;

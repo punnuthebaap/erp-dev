@@ -39,10 +39,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={s.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={s.card}>
         <Text style={s.title}>Sign in</Text>
         <Text style={s.sub}>Use your registered mobile number or email.</Text>
@@ -80,7 +77,13 @@ const s = StyleSheet.create({
   card: { gap: 12 },
   title: { fontSize: 22, fontWeight: '600' },
   sub: { fontSize: 13, opacity: 0.6, marginBottom: 8 },
-  input: { borderWidth: 1, borderColor: '#d4d4d8', borderRadius: 10, padding: 12, fontSize: 15 },
+  input: {
+    borderWidth: 1,
+    borderColor: '#d4d4d8',
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 15,
+  },
   button: {
     backgroundColor: '#1d4ed8',
     borderRadius: 10,

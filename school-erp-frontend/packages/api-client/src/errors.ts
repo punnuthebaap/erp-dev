@@ -23,9 +23,7 @@ export class ApiError extends Error {
    */
   get requiresReauth(): boolean {
     return (
-      this.status === 401 ||
-      this.code === 'token_revoked' ||
-      this.code === 'token_reuse_detected'
+      this.status === 401 || this.code === 'token_revoked' || this.code === 'token_reuse_detected'
     );
   }
 

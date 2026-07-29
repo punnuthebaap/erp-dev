@@ -70,8 +70,24 @@ export interface ImportUploadResponse {
 }
 
 /** Order matters: students reference classes, so classes must be imported first. */
-export const IMPORT_SEQUENCE: readonly { entity: ImportEntity; label: string; hint: string }[] = [
-  { entity: 'classes', label: 'Classes & sections', hint: 'Import these first — students reference them by name' },
-  { entity: 'staff', label: 'Staff', hint: 'Teachers must exist before they can be assigned to a section' },
-  { entity: 'students', label: 'Students & guardians', hint: 'Requires classes and sections to already exist' },
+export const IMPORT_SEQUENCE: readonly {
+  entity: ImportEntity;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    entity: 'classes',
+    label: 'Classes & sections',
+    hint: 'Import these first — students reference them by name',
+  },
+  {
+    entity: 'staff',
+    label: 'Staff',
+    hint: 'Teachers must exist before they can be assigned to a section',
+  },
+  {
+    entity: 'students',
+    label: 'Students & guardians',
+    hint: 'Requires classes and sections to already exist',
+  },
 ];

@@ -24,11 +24,20 @@ export default function ImportsPage() {
   const [skipInvalid, setSkipInvalid] = useState(false);
   const [preview, setPreview] = useState<ImportUploadResponse | null>(null);
 
-  const jobs = useQuery({ queryKey: ['imports'], queryFn: () => api.imports.listJobs() });
+  const jobs = useQuery({
+    queryKey: ['imports'],
+    queryFn: () => api.imports.listJobs(),
+  });
 
   const upload = useMutation({
     mutationFn: (file: File) =>
-      api.imports.upload(API, getAccessToken() ?? '', file, entity, skipInvalid ? 'skip' : 'strict'),
+      api.imports.upload(
+        API,
+        getAccessToken() ?? '',
+        file,
+        entity,
+        skipInvalid ? 'skip' : 'strict',
+      ),
     onSuccess: (res) => {
       setPreview(res);
       void queryClient.invalidateQueries({ queryKey: ['imports'] });
@@ -237,15 +246,7 @@ export default function ImportsPage() {
   );
 }
 
-function Stat({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone?: 'good' | 'bad';
-}) {
+function Stat({ label, value, tone }: { label: string; value: number; tone?: 'good' | 'bad' }) {
   return (
     <div>
       <p className="text-xs text-[var(--text-muted)]">{label}</p>

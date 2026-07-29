@@ -36,7 +36,10 @@ export default function ClassesPage() {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
-          .map((name) => ({ name, capacity: Number(form.get('capacity')) || undefined })),
+          .map((name) => ({
+            name,
+            capacity: Number(form.get('capacity')) || undefined,
+          })),
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['classes'] });

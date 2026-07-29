@@ -233,9 +233,7 @@ export default function StudentsPage() {
                   <td className="px-4 py-3">
                     {s.first_name} {s.last_name ?? ''}
                   </td>
-                  <td className="px-4 py-3">
-                    {s.class ? `${s.class} — ${s.section}` : '—'}
-                  </td>
+                  <td className="px-4 py-3">{s.class ? `${s.class} — ${s.section}` : '—'}</td>
                   <td className="px-4 py-3">{s.roll_no ?? '—'}</td>
                   <td className="px-4 py-3 capitalize">{s.status}</td>
                 </tr>

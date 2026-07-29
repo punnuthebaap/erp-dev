@@ -60,7 +60,13 @@ export default function BranchesPage() {
       {showForm && (
         <Card className="mb-4">
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
-            <Field label="Branch name" name="name" required minLength={2} error={fieldError('name')} />
+            <Field
+              label="Branch name"
+              name="name"
+              required
+              minLength={2}
+              error={fieldError('name')}
+            />
             <Field
               label="Code"
               name="code"

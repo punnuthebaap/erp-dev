@@ -26,7 +26,9 @@ export async function POST(req: Request) {
   // Go only honours this if the Next server's address is in TRUSTED_PROXIES;
   // locally that is unset, so this header is ignored — which is correct, since a
   // browser talking to localhost has no upstream IP to forward anyway.
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
   const forwardedFor = req.headers.get('x-forwarded-for');
   if (forwardedFor) headers['X-Forwarded-For'] = forwardedFor;
   const userAgent = req.headers.get('user-agent');
@@ -42,7 +44,9 @@ export async function POST(req: Request) {
     });
   } catch {
     return NextResponse.json(
-      { error: { code: 'network_error', message: 'Unable to reach the server' } },
+      {
+        error: { code: 'network_error', message: 'Unable to reach the server' },
+      },
       { status: 502 },
     );
   }
