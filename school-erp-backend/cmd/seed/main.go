@@ -5,11 +5,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/platform/database"
@@ -139,5 +141,57 @@ func main() {
 		fmt.Printf("  %-14s %-34s %s\n", u.roleKey, email, *pass)
 	}
 
+	linkTeacher(ctx, pool, log, schema)
+
 	fmt.Printf("\n  %d demo logins ready. Development only — never seed a real school.\n\n", len(demoUsers))
+}
+
+// linkTeacher points the demo teacher login at a staff record.
+//
+// Without this the teacher demo account is unusable for anything scoped to
+// "sections I teach": attendance grants teachers 'own' scope, which resolves
+// through staff.user_id, and a login with no staff row fails closed with
+// no_staff_record. Correct behaviour, useless demo.
+//
+// Provisioning a login alongside a staff record is a real product gap, not just
+// a seeding one — it is on the R3 list. This makes the demo honest in the
+// meantime.
+//
+// The login is also moved to the staff record's branch. Demo users are all
+// created in the primary campus, and a teacher whose staff record is at another
+// campus is refused by the branch filter long before the 'own' check runs —
+// which looks identical to a broken permission and is not what anyone is trying
+// to demonstrate.
+func linkTeacher(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, schema string) {
+	q := pgx.Identifier{schema}.Sanitize()
+
+	var staffID, branchID uuid.UUID
+	err := pool.QueryRow(ctx, fmt.Sprintf(
+		`SELECT id, branch_id FROM %s.staff WHERE user_id IS NULL ORDER BY employee_code LIMIT 1`, q),
+	).Scan(&staffID, &branchID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return // already linked, or no staff imported yet
+	}
+	if err != nil {
+		log.Error("find a staff record to link", "error", err)
+		return
+	}
+
+	var userID uuid.UUID
+	if err := pool.QueryRow(ctx, `
+		UPDATE control.users SET branch_id = $2, updated_at = now()
+		 WHERE role_key = 'teacher'
+		   AND tenant_id = (SELECT id FROM control.tenants WHERE schema_name = $1)
+		RETURNING id`, schema, branchID).Scan(&userID); err != nil {
+		log.Error("point the teacher login at the staff branch", "error", err)
+		return
+	}
+
+	if _, err := pool.Exec(ctx, fmt.Sprintf(
+		`UPDATE %s.staff SET user_id = $1, updated_at = now() WHERE id = $2`, q), userID, staffID); err != nil {
+		log.Error("link demo teacher to staff record", "error", err)
+		return
+	}
+	fmt.Printf("  teacher login linked to a staff record and moved to its branch,\n" +
+		"  so attendance 'own' scope resolves to the sections they actually teach.\n\n")
 }

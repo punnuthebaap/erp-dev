@@ -1,5 +1,6 @@
-# One image, three entrypoints (api / worker / migrate) — same binary set runs on
-# a $7 VPS at Stage D and on ECS Fargate at Stage S.
+# One image, many entrypoints (api / worker / migrate / bootstrap / seed /
+# enqueue) — the same binary set runs on a $7 VPS at Stage D and on ECS Fargate
+# at Stage S.
 FROM golang:1.26-alpine AS build
 
 WORKDIR /src
@@ -13,7 +14,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api       ./cmd/ap
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/worker    ./cmd/worker && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/migrate   ./cmd/migrate && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bootstrap ./cmd/bootstrap && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seed      ./cmd/seed
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/seed      ./cmd/seed && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/enqueue   ./cmd/enqueue
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata && \

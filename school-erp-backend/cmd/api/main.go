@@ -12,6 +12,7 @@ import (
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/middleware"
 	"github.com/school-erp/backend/internal/modules/academics"
+	"github.com/school-erp/backend/internal/modules/attendance"
 	"github.com/school-erp/backend/internal/modules/auth"
 	"github.com/school-erp/backend/internal/modules/imports"
 	"github.com/school-erp/backend/internal/modules/rbac"
@@ -80,20 +81,24 @@ func main() {
 		imports.ClassImporter{}, imports.StaffImporter{}, imports.StudentImporter{},
 	))
 
+	// R2.
+	attendanceSvc := attendance.NewService(attendance.NewRepository())
+
 	engine := router.New(router.Deps{
 		Cfg: cfg,
 		Log: log,
 		Auth: &middleware.Auth{
 			JWT: jwtMgr, Cache: redis, Tenants: resolver, RBAC: rbacSvc,
 		},
-		Auditor:          auditor,
-		AuthHandler:      auth.NewHandler(authSvc, redis),
-		TenantHandler:    tenant.NewHandler(tenantSvc),
-		SessionHandler:   session.NewHandler(sessionSvc),
-		AcademicsHandler: academics.NewHandler(academicsSvc),
-		StaffHandler:     staff.NewHandler(staffSvc),
-		StudentHandler:   student.NewHandler(studentSvc),
-		ImportsHandler:   imports.NewHandler(importsSvc),
+		Auditor:           auditor,
+		AuthHandler:       auth.NewHandler(authSvc, redis),
+		TenantHandler:     tenant.NewHandler(tenantSvc),
+		SessionHandler:    session.NewHandler(sessionSvc),
+		AcademicsHandler:  academics.NewHandler(academicsSvc),
+		StaffHandler:      staff.NewHandler(staffSvc),
+		StudentHandler:    student.NewHandler(studentSvc),
+		ImportsHandler:    imports.NewHandler(importsSvc),
+		AttendanceHandler: attendance.NewHandler(attendanceSvc),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
