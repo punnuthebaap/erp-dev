@@ -1,50 +1,38 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>School ERP — Project Handoff</title>
+<html lang="en"><head><meta charset="utf-8">
+<title>School ERP — Handoff</title>
 <style>
-  :root { --fg:#16181d; --muted:#5b6472; --border:#dfe3ea; --accent:#1d4ed8; --bg:#fff; --code-bg:#f5f7fa; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg);
-    font:15px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-  main { max-width: 60rem; margin: 0 auto; padding: 3rem 1.5rem 6rem; }
-  h1 { font-size:2rem; letter-spacing:-.02em; margin:0 0 .5rem; }
-  h2 { font-size:1.4rem; margin:2.75rem 0 .75rem; padding-bottom:.35rem;
-       border-bottom:2px solid var(--border); letter-spacing:-.01em; break-after:avoid; }
-  h3 { font-size:1.1rem; margin:1.75rem 0 .5rem; break-after:avoid; }
-  h4 { font-size:.98rem; margin:1.25rem 0 .4rem; break-after:avoid; }
-  p, li { max-width: 62ch; }
-  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.86rem;
-          display:block; overflow-x:auto; }
-  th, td { border:1px solid var(--border); padding:.5rem .65rem; text-align:left; vertical-align:top; }
-  th { background:var(--code-bg); font-weight:600; }
-  code { background:var(--code-bg); padding:.1rem .3rem; border-radius:4px;
-         font:.85em ui-monospace,"Cascadia Code",Consolas,monospace; }
-  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:8px;
-        padding:.9rem 1rem; overflow-x:auto; font-size:.82rem; line-height:1.5; }
-  pre code { background:none; padding:0; }
-  blockquote { margin:1rem 0; padding:.65rem 1rem; border-left:4px solid var(--accent);
-               background:var(--code-bg); border-radius:0 6px 6px 0; }
-  blockquote p { margin:.35rem 0; }
-  hr { border:0; border-top:1px solid var(--border); margin:2.5rem 0; }
-  a { color:var(--accent); }
-  .mermaid { background:var(--bg); border:1px solid var(--border); text-align:center; }
+  :root { --fg:#18181b; --muted:#71717a; --line:#e4e4e7; --accent:#1d4ed8; --bg:#fff; }
+  body { max-width: 60rem; margin: 0 auto; padding: 2.5rem 1.5rem 6rem;
+         font: 15px/1.65 -apple-system, "Segoe UI", Roboto, sans-serif;
+         color: var(--fg); background: var(--bg); }
+  h1 { font-size: 2rem; border-bottom: 3px solid var(--accent); padding-bottom: .4rem; }
+  h2 { font-size: 1.4rem; margin-top: 2.5rem; border-bottom: 1px solid var(--line);
+       padding-bottom: .3rem; }
+  h3 { font-size: 1.1rem; margin-top: 1.8rem; }
+  code { background: #f4f4f5; padding: .1em .35em; border-radius: 4px; font-size: .88em; }
+  pre { background: #fafafa; border: 1px solid var(--line); border-radius: 8px;
+        padding: .9rem 1rem; overflow-x: auto; font-size: .82rem; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .88rem;
+          display: block; overflow-x: auto; }
+  th, td { border: 1px solid var(--line); padding: .45rem .65rem; text-align: left;
+           vertical-align: top; }
+  th { background: #fafafa; font-weight: 600; }
+  blockquote { border-left: 3px solid var(--accent); margin: 1rem 0; padding: .1rem 1rem;
+               color: var(--muted); }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
+  .mermaid { background: #fff; border: 1px solid var(--line); border-radius: 8px;
+             padding: 1rem; text-align: center; }
   @media print {
-    body { font-size:10.5pt; }
-    main { max-width:none; padding:0; }
-    h2 { break-after:avoid; page-break-after:avoid; }
-    table, pre, .mermaid, blockquote { break-inside:avoid; page-break-inside:avoid; }
-    a { color:inherit; text-decoration:none; }
-    @page { margin: 16mm 14mm; }
+    body { max-width: none; padding: 0; font-size: 10.5pt; }
+    h2 { break-before: page; }
+    h1, h2, h3 { break-after: avoid; }
+    pre, table, .mermaid { break-inside: avoid; }
   }
-</style>
-</head>
-<body>
-<main>
+</style></head><body>
 <h1>School ERP — Project Handoff &amp; Development Context</h1>
-<p><strong>Status:</strong> R0 and R1 complete (both repos). Next phase: R2.
+<p><strong>Status:</strong> R0, R1 and R2 complete (both repos). Next phase: R3.
 <strong>Last updated:</strong> 29 July 2026
 <strong>Repos:</strong> <code>school-erp-backend/</code> (Go) · <code>school-erp-frontend/</code> (Turborepo)</p>
 <hr>
@@ -388,9 +376,7 @@ with attendance writes.</li>
   │     ├── branch_id=2   Junior Wing
   │     └── branch_id=3   Hostel Campus
   ├── school_stxavier     …
-  └── school_… (N)
-</code></pre>
-<p><strong>This reverses an earlier draft that chose shared-schema + <code>tenant_id</code>.</strong> That
+  └── school_… (N)</code></pre><p><strong>This reverses an earlier draft that chose shared-schema + <code>tenant_id</code>.</strong> That
 draft was reasoned on &quot;many small tenants&quot;; the real premise is &quot;few, very large
 tenants&quot;, which flips it:</p>
 <table>
@@ -807,9 +793,7 @@ rclone delta → flip DNS → smoke. <strong>Realistic window: 60–90 min.</str
 
     H --> RZP
     RZP -- webhook --> RP
-    RD -. pubsub .-> WS
-</pre>
-<hr>
+    RD -. pubsub .-> WS</pre><hr>
 <h2>8. Module inventory (37 flows, all mapped)</h2>
 <p>Full Mermaid flowcharts exist for each. Grouped as built:</p>
 <p><strong>A. Foundation (5)</strong> — Auth+RBAC · School onboarding &amp; multi-branch · Session &amp;
@@ -969,13 +953,13 @@ hardware (capex + field support), generic AI chatbot (only grounded AI is hard t
 <td>L</td>
 </tr>
 <tr>
-<td><strong>R2</strong> ⬅ <strong>NEXT</strong></td>
-<td><strong>Attendance</strong>, mobile app shell, Notice Board, push + WhatsApp outbound live</td>
+<td><strong>R2</strong> ✅ <strong>DONE</strong></td>
+<td><strong>Attendance</strong> (student + staff), school calendar, <strong>tenant-aware worker</strong>, Notice Board, <strong>notification outbox</strong> with channel fallback, mobile shell</td>
 <td>First daily-use module and the reason parents install the app. Proves the whole stack end-to-end. Establishes adoption before asking parents to pay through it.</td>
 <td>M</td>
 </tr>
 <tr>
-<td><strong>R3</strong> ⟵ <em>demo cut line</em></td>
+<td><strong>R3</strong> ⬅ <strong>NEXT</strong> ⟵ <em>demo cut line</em></td>
 <td><strong>Double-entry ledger core</strong>, Fee Collection, Online Fee Payment, Passbook, receipts</td>
 <td>The #1 buying reason. Ledger first so C3–C6 are views, not new tables. <strong>R0–R3 = sellable demo + pilot MVP.</strong></td>
 <td>L</td>
@@ -1034,14 +1018,17 @@ parity + wedge = R0–R8 (Stage S1) · full product = R0–R11.</p>
 <p><strong>Rule:</strong> one module fully done (BE + FE + RBAC + tests) before the next. Within a
 phase, modules may interleave; across phases, they may not.</p>
 <hr>
-<h2>11. What exists today (R0)</h2>
+<h2>11. What exists today (R0 + R1 + R2)</h2>
 <h3>11.1 <code>school-erp-backend/</code> — Go 1.26, Gin</h3>
 <pre><code>cmd/
   api/         HTTP server
-  worker/      Asynq consumer (critical/default/low, weights 6/3/1)
+  worker/      Asynq consumer (critical/default/low, weights 6/3/1) + cron scheduler
   migrate/     -target=control|tenants|all — fans out across every school schema
   bootstrap/   creates the first platform admin
+  seed/        demo login per role (dev only), links them to staff/student records
+  enqueue/     runs any background job by hand — ops and testing
 internal/
+  tasks/            task-type constants shared by api (enqueue) and worker (handle)
   config/           every Stage D→P→S difference lives here and nowhere else
   httpx/            response envelope, request context, Actor, Tx accessor
   middleware/       request id, recovery, logging, CORS, auth, tenant tx, RBAC, audit
@@ -1049,16 +1036,19 @@ internal/
     auth/           login, refresh rotation + reuse detection, logout, change pw, me
     rbac/           role → permission resolution, Redis-cached, explicit invalidation
     tenant/         school provisioning, branches, roles
+    session/ academics/ staff/ student/ imports/     R1
+    attendance/     register, calendar, staff attendance          R2
+    notice/         notice board + notification outbox + dispatcher R2
   platform/
     cache/          Redis: token denylist, permission cache, login throttle
     database/       Cluster, TenantResolver, per-schema migrator, embedded SQL
+    notify/         one Provider per channel + ordered fallback registry  R2
+    worker/         tenant-aware job runtime: envelope → resolve → tenant tx  R2
     storage/        S3 API only, presigned put/get
   router/           the entire middleware chain, declared once
 pkg/
   jwtx/ logger/ password/
-Dockerfile · docker-compose.yml · Makefile · .env.example
-</code></pre>
-<p><strong>Route groups — every future module registers into exactly one:</strong></p>
+Dockerfile · docker-compose.yml · Makefile · .env.example</code></pre><p><strong>Route groups — every future module registers into exactly one:</strong></p>
 <table>
 <thead>
 <tr>
@@ -1091,8 +1081,8 @@ Dockerfile · docker-compose.yml · Makefile · .env.example
 <p><code>tenantScoped</code> opens <strong>one transaction per request</strong>, pinned to the school schema,
 committed only on 2xx. Repositories take <code>httpx.Tx(c)</code>, <strong>never a pool</strong> — this is
 what makes it structurally impossible for one request to touch two schools.</p>
-<p><strong>Endpoints implemented</strong> (40 routes; <code>control</code> at migration 4, tenant at 5,
-20 tables per school schema):</p>
+<p><strong>Endpoints implemented</strong> (64 routes; <code>control</code> at migration 5, tenant at 8,
+29 tables per school schema plus monthly <code>student_attendance</code> partitions):</p>
 <pre><code># auth
 POST   /api/v1/auth/login | /refresh                     public
 POST   /api/v1/auth/logout | /change-password            protected
@@ -1135,8 +1125,62 @@ GET      /api/v1/imports/:id/errors.csv      import.read
 GET      /api/v1/imports/templates/:entity   import.read
 POST     /api/v1/imports/:id/commit          import.execute
 
-GET /healthz   GET /readyz
-</code></pre>
+# R2 — attendance
+GET  /api/v1/attendance/roster        attendance.read    ?section_id=&amp;date=&amp;period=
+POST /api/v1/attendance/mark          attendance.mark
+GET  /api/v1/attendance/summary       attendance.read    ?section_id=&amp;from=&amp;to=
+GET  /api/v1/attendance/student/:id   attendance.read    ?from=&amp;to=
+GET  /api/v1/attendance/staff         staff_attendance.read
+POST /api/v1/attendance/staff/mark    staff_attendance.mark
+
+# R2 — calendar
+GET         /api/v1/calendar/settings       calendar.read
+GET|POST    /api/v1/calendar/holidays       calendar.read | calendar.manage
+DELETE      /api/v1/calendar/holidays/:id   calendar.manage
+
+# R2 — notices
+GET|POST    /api/v1/notices             notice.read | notice.manage
+GET|PATCH   /api/v1/notices/:id         notice.read | notice.manage
+POST        /api/v1/notices/:id/publish notice.publish
+POST        /api/v1/notices/:id/read    notice.read
+
+# R2 — inbox (no permission: every authenticated user has one)
+GET    /api/v1/notifications
+GET    /api/v1/notifications/unread-count
+POST   /api/v1/notifications/:id/read
+POST   /api/v1/devices
+DELETE /api/v1/devices/:token
+
+GET /healthz   GET /readyz</code></pre><p><strong>Background jobs</strong> (<code>internal/tasks</code>, handled in <code>cmd/worker</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Trigger</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>maintenance:partitions.ensure</code></td>
+<td>cron <code>0 3 25 * *</code>, fans out over every tenant</td>
+<td>creates 4 months of <code>student_attendance</code> partitions ahead</td>
+</tr>
+<tr>
+<td><code>notify:send</code></td>
+<td>api, after a publish <strong>commits</strong></td>
+<td>drains one school&#39;s outbox</td>
+</tr>
+<tr>
+<td><code>notify:tick</code></td>
+<td>cron <code>*/5 * * * *</code>, fan-out</td>
+<td>publishes due scheduled notices, retries stuck rows</td>
+</tr>
+<tr>
+<td><code>attendance:absence.alerts</code></td>
+<td>manual today (<code>enqueue</code>)</td>
+<td>resolves absentees → outbox rows, deduped per student per day</td>
+</tr>
+</tbody></table>
 <p><strong>Migrations shipped:</strong></p>
 <ul>
 <li><code>control/000001_init</code> — tenants, permissions, users, refresh_tokens,
@@ -1152,10 +1196,17 @@ classes, sections, subjects, class_subjects, student_categories, houses,
 students, student_enrollments, guardians</li>
 <li><code>tenant/000004_imports</code> — import_jobs, import_rows</li>
 <li><code>tenant/000005_seed_role_permissions_r1</code> — R1 default grants</li>
+<li><code>control/000005_seed_permissions_r2</code> — 10 R2 permission codes (33 total)</li>
+<li><code>tenant/000006_attendance</code> — per-schema <code>ensure_monthly_partitions()</code>,
+holidays, attendance_settings, <strong>partitioned</strong> student_attendance,
+staff_attendance</li>
+<li><code>tenant/000007_seed_role_permissions_r2</code> — R2 default grants</li>
+<li><code>tenant/000008_notices</code> — notices, notice_targets, notice_reads,
+notifications, device_tokens</li>
 </ul>
-<p><strong>Permissions granted per role</strong> (verified in a live schema): super_admin 23,
-admin 19, receptionist 8, accountant 6, parent 5, teacher 5, student 4,
-librarian 3.</p>
+<p><strong>Permissions granted per role</strong> (verified in a live schema): super_admin 33,
+admin 29, receptionist 13, teacher 10, accountant 10, parent 8, student 7,
+librarian 5.</p>
 <p><strong>R1 modelling decisions that later phases depend on:</strong></p>
 <ul>
 <li>A student&#39;s class/section is <strong>not</strong> on <code>students</code>. It is a row in
@@ -1189,9 +1240,56 @@ appears in the preview rather than failing mid-write.</li>
 <li>The error report is generated on demand from staging (no storage dependency,
 cannot go stale) and cells starting <code>= + - @</code> are apostrophe-prefixed, since a
 downloaded report echoing imported data is a formula-injection path.</li>
-<li><strong>Runs inside the HTTP request</strong>, capped at <code>MaxRows = 5000</code>. The worker is not
-yet tenant-aware. The job/row tables already model the async states, so moving
-execution to Asynq is a call-site change, not schema or API.</li>
+<li><strong>Runs inside the HTTP request</strong>, capped at <code>MaxRows = 5000</code>. The worker became
+tenant-aware in R2, so moving execution to Asynq is now genuinely a call-site
+change — the blocker is gone but the move has not been made.</li>
+</ul>
+<p><strong>R2 modelling decisions that later phases depend on:</strong></p>
+<ul>
+<li><code>student_attendance</code> is keyed <code>(attendance_date, enrollment_id, period)</code> and
+<strong>partitioned by month from its first migration</strong>, while empty. Enrolment
+rather than student, so a mid-year section change does not rewrite history.
+Period in the key (0 = whole day), so a school can switch daily↔period mode
+without a migration. Re-marking is an upsert, so a student can never be both
+present and absent for one period.</li>
+<li><code>staff_attendance</code> is deliberately <strong>not</strong> partitioned — ~60k rows/year against
+~9M. R6 payroll reads it by month.</li>
+<li><strong>The calendar is the denominator.</strong> <code>holidays</code> + <code>attendance_settings. weekly_offs</code> produce <code>working_days</code>; every percentage divides by that, never by
+the number of days someone happened to mark. Verified: 1–29 Jul 2026 → 25.</li>
+<li>A day with several period marks rolls up to its <strong>worst</strong> status
+(<code>absent &lt; half_day &lt; late &lt; leave &lt; excused &lt; present</code>) before counting, or a
+student present in 6 periods and absent in 2 lands in both buckets and
+percentages exceed 100.</li>
+<li>Teacher <code>attendance.mark</code> is <strong><code>own</code> scope</strong>, resolved through <code>staff.user_id</code>
+to sections they are class teacher of <em>or</em> teach a subject in. A
+<code>class_subjects</code> row with <code>section_id IS NULL</code> covers every section of the
+class. Branch scope would let any teacher rewrite any register.</li>
+</ul>
+<p><strong>Notification outbox</strong> (<code>internal/modules/notice</code> + <code>internal/platform/notify</code>):</p>
+<ul>
+<li>Every outbound message is a <code>notifications</code> row <strong>before</strong> any provider is
+called. A crashed worker retries from the table, an outage is a status, and
+&quot;did the parent get it&quot; is a <code>SELECT</code>.</li>
+<li><code>ClaimPending</code> uses <code>FOR UPDATE SKIP LOCKED</code> — two workers claim disjoint
+batches. Without it the second blocks on the first and the concurrency is a
+lie.</li>
+<li><code>attempts</code> increments <strong>on claim, not on failure</strong>, so a message that crashes
+the worker exhausts its attempts instead of poisoning the queue forever.</li>
+<li><code>dedupe_key</code> is <code>(student, date)</code> for absence alerts: a re-marked register, a
+retried job and a twice-firing cron collapse to one message.</li>
+<li>Channels are an ordered list per message; the registry walks it until one
+accepts. Unconfigured channels are <strong>registered and decline explicitly</strong> rather
+than being absent — <code>last_error</code> then reads &quot;channel not configured&quot; (a plan
+they have not bought) instead of &quot;no provider&quot; (which reads like a bug).</li>
+<li><code>NOTIFY_LOG_CHANNELS</code> routes paid channels to a log provider. Defaults to all
+of them outside production and <strong>none inside it</strong>: a real school must never
+have its fee reminders &quot;delivered&quot; to a log line.</li>
+<li>Audience resolution reads <strong>tenant tables only, never <code>control.users</code></strong> — a
+Bridge/Silo tenant is in a different database. That is why a <code>role</code> target
+accepts only <code>student</code>, <code>parent</code>, <code>staff</code>; anything narrower needs control and
+is refused with a 422 that says so.</li>
+<li><code>httpx.CtxAfterCommit</code> runs the dispatch enqueue <strong>after</strong> the request
+transaction commits, so a job can never read rows that are about to roll back.</li>
 </ul>
 <p><strong>Security properties implemented (do not regress):</strong></p>
 <ul>
@@ -1260,19 +1358,126 @@ short-circuit and restore the enumeration oracle</li>
 </tr>
 </tbody></table>
 <p><strong>Two defects were found and fixed on that first run</strong> (commit <code>203c578</code>) — see §14.</p>
-<p><strong>Still unverified:</strong> the frontend has never talked to the running API. The wire
-contract (TS types mirroring Go DTOs) is hand-maintained and untested at runtime.</p>
+<p><strong>Verified — R2, against the same running stack:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>student_attendance</code> partitions created while empty (4 months + DEFAULT)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Mark → re-mark corrects in place, never a second row</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Future date refused; enrolment from another section dropped, batch survives</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Weekly off detected (Sun 26 Jul → <code>closed_for: &quot;Weekly off&quot;</code>)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Working days 1–29 Jul 2026 = 25 (29 days − 4 Sundays)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Teacher denied a <strong>same-branch</strong> section they do not teach (<code>not_your_section</code>)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Teacher allowed VIII-B via a <code>section_id IS NULL</code> subject assignment</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Unlinked teacher login fails closed (<code>no_staff_record</code>)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Librarian marking attendance → <code>403</code>; parent reading another child → <code>404</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>staff_attendance.worked_minutes</code> derived on write (09:20→15:40 = 380)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Partition fan-out reached a tenant never touched via the API</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Publish → outbox → after-commit enqueue → worker delivered</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>WhatsApp unconfigured → fell through to SMS, decline recorded in <code>last_error</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Recipient with no login and no device → <code>skipped</code>, both declines recorded</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Absence alerts run twice → <code>queued: 1</code> then <code>queued: 0, already_sent: 1</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Notice targeted at parents: admin + parent see it, teacher + librarian do not</td>
+<td>✅</td>
+</tr>
+</tbody></table>
+<p><strong>Still unverified — read this before assuming R2 is airtight:</strong></p>
+<ol>
+<li>The web and mobile <strong>screens have never been driven through a browser</strong> against
+the running API. Every endpoint behind them has been, per role, with curl. The
+wire contract (TS types mirroring Go DTOs) remains hand-maintained.</li>
+<li><strong>In-app delivery of absence alerts is fixed but not proven end to end.</strong> The
+<code>AbsentGuardians</code> query now returns the guardian&#39;s <code>user_id</code> (verified
+standalone against the live database) and <code>EnqueueOne</code> writes it, but the full
+mark → alert → dispatch → inbox run was interrupted when the host disk filled.
+<strong>Re-run this first</strong> (see §12): mark a student with a linked guardian absent,
+<code>enqueue -type attendance:absence.alerts</code>, then check
+<code>notifications.user_id IS NOT NULL</code> and that the row reaches <code>sent</code> over
+<code>in_app</code> rather than <code>skipped</code>.</li>
+</ol>
+<p><strong>Three fixes landed while checking the role matrix row by row</strong> — each was
+invisible until something was actually run:</p>
+<ul>
+<li><code>attendance.report</code> was a <strong>dead grant</strong>. The accountant held it, but
+<code>/attendance/summary</code> was gated on <code>attendance.read</code>, which they do not have.
+Fixed with <code>middleware.RequireAnyPermission</code>; verified <code>accountant → 200</code>.</li>
+<li>The seeder was <strong>not idempotent</strong>. Re-running it reset every demo login to the
+primary campus, and <code>linkTeacher</code> then skipped re-alignment because
+<code>staff.user_id</code> was already set — a teacher who worked yesterday got 404 today.</li>
+<li>Worse, <code>linkFamily</code> <strong>accumulated</strong> links instead of replacing them. After two
+runs one student login mapped to two unrelated students, and <code>own</code> scope
+returned both. A demo annoyance here; a privacy breach in production. Links are
+now cleared before being re-established, verified idempotent over three runs.</li>
+</ul>
 <h3>11.2 <code>school-erp-frontend/</code> — Turborepo, npm workspaces</h3>
 <pre><code>apps/web       Next.js 15 App Router, React 19, Tailwind v4, TanStack Query
 apps/mobile    Expo SDK 57 (React 19.2.3 / RN 0.86.0), expo-router, one role-aware app
 packages/types       wire types mirroring Go DTOs + PermissionCode union + can()/canAtScope()
-packages/api-client  ApiClient (transport, auth, refresh-and-replay, timeouts), ApiError, endpoints
-</code></pre>
-<p><strong>Web screens:</strong> <code>/login</code> · <code>/dashboard</code> · <code>/branches</code> · <code>/students</code> (roster +
+packages/api-client  ApiClient (transport, auth, refresh-and-replay, timeouts), ApiError, endpoints</code></pre><p><strong>Web screens:</strong> <code>/login</code> · <code>/dashboard</code> · <code>/branches</code> · <code>/students</code> (roster +
 admission form) · <code>/classes</code> (also the session-setup screen) · <code>/staff</code> ·
-<code>/imports</code> (wizard: pick entity → template → upload → review → commit)
+<code>/imports</code> (wizard: pick entity → template → upload → review → commit) ·
+<code>/attendance</code> (register) · <code>/attendance/report</code> · <code>/calendar</code> · <code>/notices</code>,
+plus a polled notification bell in the app shell.</p>
+<p>Two R2 frontend decisions worth not re-arguing:</p>
+<ul>
+<li>The register <strong>holds marks locally until Save</strong>. Per-tap saving demos better
+and behaves worse: a mistap is already written, and a flaky staffroom
+connection leaves half a register committed.</li>
+<li>Unmarked students are shown as unmarked and <strong>never defaulted to absent</strong>.
+&quot;Nobody opened the app&quot; and &quot;the class was absent&quot; are different facts.
 <strong>BFF routes:</strong> <code>/api/auth/login</code> · <code>/api/auth/refresh</code> · <code>/api/auth/logout</code>
-<strong>Mobile screens:</strong> <code>login</code> · <code>(tabs)/index</code>, role-filtered tab set</p>
+<strong>Mobile screens:</strong> <code>login</code> · <code>(tabs)/index</code>, role-filtered tab set</li>
+</ul>
 <p>Screens never call <code>fetch</code> directly — the sole exception is the import upload,
 which is multipart and so bypasses the JSON client; it takes the token as an
 argument rather than reaching for it. New API calls go in
@@ -1401,7 +1606,7 @@ deploying.</p>
 <h3>First run</h3>
 <p><strong>Windows / PowerShell</strong> (the developer&#39;s environment — <code>cmd.exe</code> has no <code>cp</code>,
 <code>make</code> or <code>openssl</code>, so the project does not depend on any of them):</p>
-<pre><code class="language-powershell"># ── backend ────────────────────────────────────────────────
+<pre><code># ── backend ────────────────────────────────────────────────
 cd school-erp-backend
 .\make.ps1 setup          # creates .env + generates the RS256 keypair
 .\make.ps1 up             # postgres + redis + migrate + api + worker
@@ -1411,9 +1616,7 @@ cd school-erp-backend
 cd ..\school-erp-frontend
 npm install
 npm run setup             # creates apps/web/.env.local (cross-platform Node script)
-npm run web               # http://localhost:3000
-</code></pre>
-<p>If PowerShell blocks the script: <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> (once).</p>
+npm run web               # http://localhost:3000</code></pre><p>If PowerShell blocks the script: <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code> (once).</p>
 <p><strong>macOS / Linux / Git Bash:</strong> <code>make setup &amp;&amp; make up</code>, then
 <code>go run ./cmd/bootstrap -email … -password …</code>.</p>
 <p><strong>Neither available?</strong> Every target is a plain Go command:
@@ -1421,71 +1624,96 @@ npm run web               # http://localhost:3000
 <code>go run ./cmd/bootstrap …</code> · <code>go run ./cmd/api</code>.</p>
 <p><code>cmd/keygen</code> exists specifically so key generation never depends on <code>openssl</code>
 being on PATH.</p>
-<h3>Smoke test — RUN THIS BEFORE R1</h3>
-<p>This is the first execution of the SQL migrations and the provisioning flow. If
-either has a defect, this surfaces it in ~5 minutes; discovering it after R1&#39;s
-student tables depend on it is far more expensive.</p>
-<pre><code class="language-bash"># 1. platform admin logs in → capture access_token
-curl -s localhost:8080/api/v1/auth/login -H &#39;content-type: application/json&#39; \
-  -d &#39;{&quot;identifier&quot;:&quot;you@example.com&quot;,&quot;password&quot;:&quot;a-long-password&quot;}&#39;
+<h3>R0 smoke test (already run — kept as the reference flow)</h3>
+<p>This was the first execution of the SQL migrations and the provisioning flow, and
+it found two defects. It is still the fastest way to confirm a virgin database is
+healthy after a reset.</p>
+<pre><code># 1. platform admin logs in → capture access_token
+curl -s localhost:8080/api/v1/auth/login -H 'content-type: application/json' \
+  -d '{"identifier":"you@example.com","password":"a-long-password"}'
 
 # 2. provision a school — creates schema, runs migrations, seeds 8 roles,
-#    creates primary branch + the school&#39;s first super_admin
+#    creates primary branch + the school's first super_admin
 curl -s localhost:8080/api/v1/schools \
-  -H &quot;authorization: Bearer $PLATFORM_TOKEN&quot; -H &#39;content-type: application/json&#39; \
-  -d &#39;{&quot;name&quot;:&quot;Delhi Public School Ranchi&quot;,&quot;slug&quot;:&quot;dps-ranchi&quot;,
-       &quot;branch_name&quot;:&quot;Main Campus&quot;,&quot;branch_code&quot;:&quot;MAIN&quot;,
-       &quot;admin_name&quot;:&quot;Principal&quot;,&quot;admin_email&quot;:&quot;principal@dps.example&quot;,
-       &quot;admin_password&quot;:&quot;another-long-password&quot;}&#39;
+  -H "authorization: Bearer $PLATFORM_TOKEN" -H 'content-type: application/json' \
+  -d '{"name":"Delhi Public School Ranchi","slug":"dps-ranchi",
+       "branch_name":"Main Campus","branch_code":"MAIN",
+       "admin_name":"Principal","admin_email":"principal@dps.example",
+       "admin_password":"another-long-password"}'
 
-# 3. that school&#39;s admin logs in and sees only their own schema
-curl -s localhost:8080/api/v1/branches -H &quot;authorization: Bearer $SCHOOL_TOKEN&quot;
+# 3. that school's admin logs in and sees only their own schema
+curl -s localhost:8080/api/v1/branches -H "authorization: Bearer $SCHOOL_TOKEN"
 
-# 4. web: sign in as the school admin → /branches → add a branch
-</code></pre>
-<p>Also verify in the DB: <code>\dn</code> should show <code>control</code> and <code>school_dps_ranchi</code>; the
+# 4. web: sign in as the school admin → /branches → add a branch</code></pre><p>Also verify in the DB: <code>\dn</code> should show <code>control</code> and <code>school_dps_ranchi</code>; the
 school&#39;s <code>roles</code> table should contain 8 rows.</p>
+<h3>R2 smoke test — run this first when picking the project back up</h3>
+<p>The one R2 path that was never proven end to end. It needs Docker up and
+migrations applied.</p>
+<pre><code># 0. demo data — idempotent, safe to re-run, and it re-aligns the demo logins
+docker compose run --rm --entrypoint seed api -school dps-ranchi
+
+# 1. mark a student whose primary guardian has a login (2026/101 in the seeded
+#    data) absent, via the web app or the API
+# 2. resolve the alert into the outbox
+docker compose run --rm --entrypoint enqueue api \
+  -type attendance:absence.alerts -school dps-ranchi \
+  -payload '{"branch_id":"&lt;main-campus-uuid&gt;","date":"&lt;today&gt;"}'
+
+# 3. drain it (or wait up to 5 minutes for the notify:tick cron)
+docker compose run --rm --entrypoint enqueue api -type notify:send -school dps-ranchi</code></pre><p>Then in psql — the row must carry a <code>user_id</code> and land on <code>in_app</code>, not <code>skipped</code>:</p>
+<pre><code>SELECT kind, status, channel, phone, user_id IS NOT NULL AS has_user, last_error
+  FROM school_dps_ranchi.notifications WHERE kind = 'attendance.absent';</code></pre><h3>Environment: the host disk</h3>
+<p>Docker Desktop&#39;s VM disk lives on <code>C:</code>. When <code>C:</code> fills, the VM filesystem goes
+<strong>read-only</strong> and the failure looks like a database bug — Postgres reports
+<code>could not open file &quot;base/…&quot;: Read-only file system</code> and <code>docker build</code> fails
+the same way. This cost an hour during R2. Free space first, then restart Docker;
+<code>go clean -modcache</code>, <code>go clean -cache</code> and <code>npm cache clean --force</code> reclaim
+~3.5 GB and all regenerate. Moving the disk image to another drive (Docker
+Desktop → Settings → Resources → Advanced) is the permanent fix.</p>
+<p>Under memory pressure <code>go build</code> can also die with
+<code>runtime: failed to create new OS thread</code>. <code>go build -p 2</code> works around it.</p>
 <h3>Not yet done — do these</h3>
 <ul>
-<li><strong><code>git init</code> in both repos</strong> (neither is under version control yet) and make the
-R0 commit</li>
-<li>GitHub Actions workflow (build → test → image)</li>
+<li>GitHub Actions workflow (build → vet → test → tsc → next build → prettier
+--check). Absent for three phases now; it is the highest-value hour available.</li>
 <li><code>.env</code> files are not created, only <code>.env.example</code></li>
 </ul>
 <hr>
 <h2>13. Where to resume</h2>
-<p><strong>Immediate next step: R2 — Attendance.</strong></p>
-<p>Modules: student + staff attendance capture, the mobile app shell, Notice Board,
-and the Notification Service going live (WhatsApp/push outbound with channel
-fallback).</p>
-<p>R2 is where several deferred items come due:</p>
+<p><strong>Immediate next step: R3 — the double-entry ledger and fees.</strong></p>
+<p>Modules: ledger core, Fee Collection, Online Fee Payment, Passbook, receipts.
+Ledger first so Income/Expense/Payroll/Money Map (R6) are views over one table
+rather than four new ones. <strong>R0–R3 is the sellable demo.</strong></p>
+<p><strong>Carried into R3 — highest first:</strong></p>
 <ol>
-<li><strong>Make the worker tenant-aware.</strong> It currently has no tenant resolution, which
-is why the import engine runs in-request. Notifications need it anyway; doing
-it once unblocks both.</li>
-<li><strong>Schedule <code>ensure_monthly_partitions(&#39;audit_log&#39;, 3)</code> monthly.</strong> Until then
-the DEFAULT partition absorbs overflow, silently recreating the problem
-migration <code>control/000003</code> had to repair. <code>attendance</code> will need the same
-treatment from its first migration.</li>
-<li><strong>Attendance is the first high-volume table</strong> — period-wise it is 8 rows per
-student per day. Partition by month in the migration that creates it, while it
-is empty (see §14: adding a partition after rows land in DEFAULT fails).</li>
-<li>Add a <strong>CI workflow</strong> — build, vet, test, tsc, next build. Still absent.</li>
+<li><strong>Provision logins at admission and at staff creation.</strong> This has now surfaced
+three separate times: the teacher <code>own</code> scope, the parent in-app inbox, and
+the parent app&#39;s &quot;my children&quot; list all resolve through <code>staff.user_id</code> /
+<code>students.user_id</code> / <code>guardians.user_id</code>, and nothing but <code>cmd/seed</code> sets
+them. Every parent-facing R3 screen (fee dues, receipts) has the same
+dependency. This is the single biggest gap in the product.</li>
+<li><strong>Add a CI workflow</strong> — build, vet, test, tsc, next build, prettier --check.
+Still absent after three phases. It would have caught the React duplication
+and the repo-wide formatting drift automatically.</li>
+<li><strong>Move import execution to the worker.</strong> The blocker is gone: the worker is
+tenant-aware and the job/row tables already model the async states.</li>
+<li><strong>Schedule absence alerts.</strong> <code>attendance:absence.alerts</code> works but is only
+ever enqueued by hand. It needs a per-branch cron honouring
+<code>attendance_settings.notify_after</code>, which the schema already carries.</li>
+<li><strong>Enable RLS.</strong> Policies are defined but not active; branch scoping is
+repository-layer only. Now that ~10 repositories exist, there is finally
+enough surface to test <code>FORCE ROW LEVEL SECURITY</code> against.</li>
+<li><strong>The scheduler assumes one worker replica.</strong> At two, both enqueue the same
+cron job. Asynq&#39;s <code>PeriodicTaskManager</code> with a Redis lock is the fix, needed
+before the worker is first scaled out — not before.</li>
+<li>Provisioning still does not create an academic session, so a new school&#39;s
+first screen is the setup state on <code>/classes</code>.</li>
+<li><code>notifications</code> is unpartitioned. At ~250 absence alerts/day plus circulars it
+is ~100k rows/school/year — fine now, revisit before it is not.</li>
 </ol>
-<p><strong>Longer-standing gaps carried into R2:</strong></p>
+<p><strong>When building R3, follow the established patterns exactly:</strong></p>
 <ul>
-<li>Provisioning a school does not create an academic session, so a new school&#39;s
-first screen is the session-setup state on <code>/classes</code>. Consider seeding a
-session during provisioning.</li>
-<li>Student and parent logins are not created by admission; the seeder links them
-manually. Auto-provisioning is R2 work, since it is push notifications that
-make parent logins worth having.</li>
-<li>RLS policies are defined in the tenant schema but <strong>not enabled</strong>. Branch
-scoping is currently enforced in the repository layer only. Enabling <code>FORCE ROW LEVEL SECURITY</code> needs a pass with the repositories in place to test against.</li>
-</ul>
-<p><strong>When building R1, follow the established patterns exactly:</strong></p>
-<ul>
-<li>New tenant tables → a new <code>internal/platform/database/sql/tenant/000003_*.up.sql</code></li>
+<li>New tenant tables → a new <code>internal/platform/database/sql/tenant/000009_*.up.sql</code></li>
 <li>New permissions → append to <code>control/00000N_seed_permissions.up.sql</code> <strong>and</strong> to
 the <code>PermissionCode</code> union in <code>packages/types/src/permissions.ts</code> in the same commit</li>
 <li>Backend module → <code>internal/modules/&lt;name&gt;/{model,repository,service,handler}.go</code></li>
@@ -1498,15 +1726,19 @@ screens → <code>apps/web/src/app/(app)/&lt;module&gt;/</code>; one <code>NAV</
 <li>Any table expected to exceed ~10M rows/year is partitioned by month <strong>in its
 first migration</strong></li>
 </ul>
-<p><strong>Open questions to resolve during R1:</strong></p>
+<p><strong>Open questions, still open:</strong></p>
 <ul>
-<li>Multi-tenant login: <code>control.users</code> currently enforces globally unique
-email/phone. A parent with children in two schools breaks this. Options: tenant
-selection screen after login, or scoping identifiers per tenant. Marked <code>TODO</code>
-in <code>control/000001_init.up.sql</code>.</li>
+<li>Multi-tenant login: <code>control.users</code> enforces globally unique email/phone. A
+parent with children in two schools breaks this. Options: tenant selection
+screen after login, or scoping identifiers per tenant. Marked <code>TODO</code> in
+<code>control/000001_init.up.sql</code>. <strong>Decide before login auto-provisioning ships</strong>,
+since that is what will start creating parent logins in volume.</li>
 <li>Admission number format — likely per-school configurable (<code>settings</code> table).</li>
 <li>Whether e-Records and Student Management share one <code>persons</code> table or stay
 separate for students vs staff.</li>
+<li>Addressing a staff <em>role</em> (&quot;all accountants&quot;) in a notice needs <code>control.users</code>,
+which a Bridge/Silo tenant cannot join to. Either mirror role membership into
+the tenant schema or accept the limitation permanently.</li>
 </ul>
 <p><strong>Working agreement:</strong> phases are gated. Complete one, present it, wait for
 approval before the next. Do not pre-generate later phases. Report honestly what
@@ -1606,12 +1838,58 @@ was verified versus what only compiles.</p>
 <td><strong>in-request, capped at 5000 rows, error report generated on demand</strong></td>
 <td>No R2 credentials locally and the worker is not tenant-aware. Generating the report from staging is also strictly better: no stale artifacts. Schema and API already support the async form</td>
 </tr>
+<tr>
+<td>Worker</td>
+<td>Redis-only, no DB</td>
+<td><strong>tenant-aware runtime</strong> (<code>platform/worker</code>)</td>
+<td>Every job that matters runs inside one school&#39;s schema; handlers receive a pinned <code>pgx.Tx</code> and never see a pool, so a job cannot query the wrong one</td>
+</tr>
+<tr>
+<td><code>staff_attendance</code></td>
+<td>partitioned like students</td>
+<td><strong>plain table</strong></td>
+<td>~60k rows/year against ~9M — partitioning is maintenance for no gain</td>
+</tr>
+<tr>
+<td>Teacher attendance scope</td>
+<td><code>branch</code></td>
+<td><strong><code>own</code>, resolved via <code>staff.user_id</code></strong></td>
+<td>Branch scope lets any teacher rewrite any section&#39;s register, the most abusable write in the product</td>
+</tr>
+<tr>
+<td>Attendance denominator</td>
+<td>days that were marked</td>
+<td><strong>calendar working days</strong></td>
+<td>Dividing by marked days silently excludes every day nobody took the register, which flatters the school and misleads the parent</td>
+</tr>
+<tr>
+<td>Notification delivery</td>
+<td>call the provider, log the result</td>
+<td><strong>outbox row first, then provider</strong></td>
+<td>A crashed worker retries from the table, an outage is a status, and &quot;did the parent get it&quot; is a <code>SELECT</code> rather than a vendor support ticket</td>
+</tr>
+<tr>
+<td>Unconfigured channels</td>
+<td>omitted from the registry</td>
+<td><strong>registered, decline explicitly</strong></td>
+<td>A missing provider reports &quot;no provider&quot;, which reads like a deployment bug; &quot;channel not configured&quot; reads like a plan the school has not bought</td>
+</tr>
+<tr>
+<td>Log provider addressing</td>
+<td>phone → email → tokens for every channel</td>
+<td><strong>per-channel address</strong></td>
+<td>It &quot;delivered&quot; a push to a phone number: the fallback chain stopped there and a parent with no app installed got nothing, while the outbox recorded a success</td>
+</tr>
+<tr>
+<td>Prettier</td>
+<td>no config, hand-formatted</td>
+<td><strong><code>.prettierrc.json</code> matching the existing style</strong></td>
+<td>Running the tool with defaults rewrote every file to double quotes; the config makes the existing style enforceable instead of conventional</td>
+</tr>
 </tbody></table>
 
-</main>
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
   mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
 </script>
-</body>
-</html>
+</body></html>
