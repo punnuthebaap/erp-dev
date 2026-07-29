@@ -509,19 +509,26 @@ func (r *Repository) Enqueue(ctx context.Context, tx pgx.Tx, branchID uuid.UUID,
 
 // EnqueueOne is the single-recipient path used by absence alerts and, later, fee
 // reminders. Same table, same retry policy, same dedupe rule.
-func (r *Repository) EnqueueOne(ctx context.Context, tx pgx.Tx, branchID uuid.UUID, studentID *uuid.UUID,
-	phone, kind, subject, body, dedupeKey string, channels []string) (bool, error) {
+// userID is as load-bearing as phone: the in_app channel resolves through it, so
+// omitting it makes in_app permanently unreachable and a guardian who uses the
+// app gets recorded as uncontactable while staring at their inbox.
+func (r *Repository) EnqueueOne(ctx context.Context, tx pgx.Tx, branchID uuid.UUID,
+	studentID, userID *uuid.UUID, phone, kind, subject, body, dedupeKey string,
+	channels []string) (bool, error) {
 
-	var student any
+	var student, user any
 	if studentID != nil {
 		student = studentID.String()
 	}
+	if userID != nil {
+		user = userID.String()
+	}
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO notifications
-		    (branch_id, student_id, phone, kind, subject, body, channels, dedupe_key)
-		VALUES ($1, $2::uuid, NULLIF($3, ''), $4, $5, $6, $7::text[], $8)
+		    (branch_id, student_id, user_id, phone, kind, subject, body, channels, dedupe_key)
+		VALUES ($1, $2::uuid, $3::uuid, NULLIF($4, ''), $5, $6, $7, $8::text[], $9)
 		ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`,
-		branchID, student, phone, kind, subject, body, channels, dedupeKey)
+		branchID, student, user, phone, kind, subject, body, channels, dedupeKey)
 	if err != nil {
 		return false, err
 	}

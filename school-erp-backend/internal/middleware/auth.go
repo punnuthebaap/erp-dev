@@ -188,6 +188,34 @@ func RequirePermission(code string) gin.HandlerFunc {
 	}
 }
 
+// RequireAnyPermission passes when the actor holds at least one of the codes.
+//
+// For routes that more than one permission legitimately reaches. The attendance
+// summary is the motivating case: a class teacher gets there through
+// attendance.read (their own sections) and the accounts office through
+// attendance.report (every section, no marking rights). Gating on one of them
+// alone makes the other grant dead — which is what it did, silently, until the
+// role matrix was checked row by row.
+//
+// The service still decides how much each caller sees; this only decides whether
+// the request gets that far.
+func RequireAnyPermission(codes ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		actor := httpx.MustActor(c)
+		if actor.IsPlatformAdmin() {
+			c.Next()
+			return
+		}
+		for _, code := range codes {
+			if _, ok := actor.Can(code); ok {
+				c.Next()
+				return
+			}
+		}
+		httpx.Fail(c, httpx.ErrForbidden)
+	}
+}
+
 // RequirePlatformAdmin restricts a route to us, not to school users.
 func RequirePlatformAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {

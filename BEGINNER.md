@@ -311,29 +311,46 @@ no human ever types.
 Role differences are **real and enforced by the server**, and there are now
 enough screens to see them clearly:
 
-| Role | Permissions | Students | Classes | Staff | Import |
-|---|---|---|---|---|---|
-| Super Admin | 23 | view + admit | view + create | view + add | ✅ |
-| Admin | 19 | view + admit | view + create | view + add | ✅ |
-| Receptionist | 8 | view + admit | view | ❌ | ❌ |
-| Accountant | 6 | view | ❌ | view | ❌ |
-| Teacher | 5 | view | view | ❌ | ❌ |
-| Parent | 5 | **own children only** | ❌ | ❌ | ❌ |
-| Student | 4 | **self only** | ❌ | ❌ | ❌ |
-| Librarian | 3 | view | ❌ | view | ❌ |
+Every row below was checked against the running API, not assumed:
+
+| Role | Perms | Students | Classes | Staff | Import | Register | Mark | Staff att. | Notices | Publish |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Super Admin | 33 | view + admit | view + create | view + add | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Admin | 29 | view + admit | view + create | view + add | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Receptionist | 13 | view + admit | view | view | ❌ | ✅ | ❌ | ✅ | read | ❌ |
+| Teacher | 10 | view | view | ❌ | ❌ | **own sections** | **own sections** | ❌ | read | ❌ |
+| Accountant | 10 | view | ❌ | view | ❌ | report only | ❌ | ✅ | read | ❌ |
+| Parent | 8 | **own children** | ❌ | ❌ | ❌ | own child | ❌ | ❌ | addressed | ❌ |
+| Student | 7 | **self only** | ❌ | ❌ | ❌ | self | ❌ | ❌ | addressed | ❌ |
+| Librarian | 5 | view | ❌ | view | ❌ | ❌ | ❌ | ❌ | read | ❌ |
 
 Sign in as `teacher@dps-ranchi.local` and the sidebar is shorter than the Super
 Admin's — that is the permission system working, not a bug.
 
-**The most interesting one to try:** sign in as `parent@dps-ranchi.local` and open
-Students. You see only the child that login is a guardian of. Ask for another
-student directly and you get **404, not 403** — a 403 would confirm that child
-exists, which is itself information a parent should not have.
+**Three worth trying, because they show three different mechanisms:**
 
-**Being honest about scope:** attendance, fees, exams, homework and timetable do
-**not exist yet** — they are R2–R6. What exists is the platform (R0) and the
-academic core everything else hangs off (R1): sessions, classes, sections,
-subjects, staff, students, guardians, and bulk import.
+1. **Parent → Students.** You see only the child that login is a guardian of. Ask
+   for another student directly and you get **404, not 403** — a 403 would
+   confirm that child exists, which a parent should not learn.
+2. **Teacher → Attendance.** The teacher can open and mark VIII-A and VIII-B
+   (they are class teacher of one and teach Maths to the whole class), and gets
+   `not_your_section` on any other section *in the same campus*. That is the
+   `own` scope resolving through the timetable, not through the role.
+3. **Accountant → Attendance report.** Works, while the register itself is 403.
+   The accounts office needs the numbers for fee follow-up and has no business
+   marking a child present.
+
+> **A quirk of the demo data:** the demo school has two campuses, and the seeded
+> classes are split across them. The teacher login sits in *DPS-II Gandhinagar*
+> (that is where its staff record is) while every other login sits in *Main
+> Campus*. So the teacher legitimately gets **404** on Main Campus sections. That
+> is the branch filter, not a broken permission — and it is worth knowing before
+> you conclude something is wrong.
+
+**Being honest about scope:** fees, exams, homework and timetable do **not exist
+yet** — they are R3–R5. What exists is the platform (R0), the academic core
+everything hangs off (R1), and attendance + notices + the notification service
+(R2).
 
 ---
 
@@ -405,7 +422,8 @@ You will see `control`, `public`, and one `school_*` schema per school.
 | `permissions` | The catalogue of all possible permissions |
 | `audit_log` | Every change anyone made |
 
-**`school_dps_ranchi` schema — only this school (20 tables):**
+**`school_dps_ranchi` schema — only this school (29 tables, plus one
+`student_attendance_YYYYMM` partition per month):**
 
 | Table | Contains |
 |---|---|
@@ -421,7 +439,22 @@ You will see `control`, `public`, and one `school_*` schema per school.
 | `student_categories` / `houses` | General/OBC/SC/ST/EWS/RTE, and school houses |
 | `departments` / `designations` | Staff organisation |
 | `import_jobs` / `import_rows` | Bulk import history and every staged row |
+| `student_attendance` | The daily register. **Split into monthly partitions** |
+| `staff_attendance` | Employee attendance, check-in/out, worked minutes |
+| `holidays` / `attendance_settings` | The working calendar and the weekly off |
+| `notices` / `notice_targets` / `notice_reads` | The notice board, who it is for, who opened it |
+| `notifications` | **The outbox** — every message before it is sent, and what happened |
+| `device_tokens` | Phones registered for push |
 | `settings` | This school's configuration |
+
+**Why `student_attendance` looks like eight tables.** Expand it in pgAdmin and
+you will see `student_attendance_202607`, `_202608` and so on. It is one table
+split by month, because it is by far the biggest thing here: a 5,000-student
+school taking attendance every period writes roughly **9 million rows a year**.
+Every query asks about a date range, so Postgres can skip every month you did not
+ask for. A background job creates the next four months ahead of time — creating
+them *after* rows arrive is painful enough that there is already one migration in
+this repo that exists only to repair it.
 
 ### The one table worth understanding: `student_enrollments`
 
@@ -533,7 +566,33 @@ ORDER BY row_number;
 -- Recent activity
 SELECT created_at, action, status, ip FROM control.audit_log
 ORDER BY created_at DESC LIMIT 20;
+
+-- The register, summarised per section and day
+SELECT c.name || '-' || sec.name AS section,
+       a.attendance_date,
+       count(*) FILTER (WHERE a.status = 'present') AS present,
+       count(*) FILTER (WHERE a.status = 'absent')  AS absent,
+       count(*) AS marked
+  FROM school_dps_ranchi.student_attendance a
+  JOIN school_dps_ranchi.sections sec ON sec.id = a.section_id
+  JOIN school_dps_ranchi.classes c    ON c.id   = sec.class_id
+ GROUP BY 1, 2
+ ORDER BY 2 DESC, 1;
+
+-- The outbox: what was sent, over which channel, and which channels declined
+-- first. This is the table to open when a school says a parent never got a
+-- message — the answer is always here.
+SELECT n.kind, n.status, n.channel,
+       coalesce(n.phone, '(in-app)') AS sent_to,
+       left(coalesce(n.last_error, ''), 45) AS why_not_the_first_channel
+  FROM school_dps_ranchi.notifications n
+ ORDER BY n.created_at DESC
+ LIMIT 10;
 ```
+
+Both of the above were run against a live database before being written here.
+Every query in this document is — if one does not work, that is a bug worth
+reporting, not a typo to work around.
 
 ---
 
@@ -733,10 +792,77 @@ correcting and retrying costs nothing.
 **Try it:** import the same student file twice. The second run reports the rows as
 "updated" and the student count does not change.
 
+### `/attendance` — the register
+
+The screen a teacher opens every morning. Pick a section and a date, tap a status
+per student, press **Save register**.
+
+Three behaviours are deliberate and worth knowing:
+
+- **Nothing is written until you press Save.** Saving on every tap would look
+  more impressive and behave worse: a mistap would already be recorded, and a
+  staffroom connection that drops halfway would leave half a register committed.
+- **Unmarked students stay unmarked.** The screen says so explicitly — *"3
+  students still unmarked — they will be left as they are, not marked absent."*
+  "Nobody opened the app" and "the class was absent" are different facts, and
+  guessing wrong generates angry phone calls.
+- **Marking again corrects the record.** It overwrites in place, so a student can
+  never be both present and absent for the same day.
+
+On a Sunday or a declared holiday, a banner appears: *"The school is closed on
+this date."* You can still mark a makeup class — it just warns first.
+
+**Try it:** sign in as `teacher@dps-ranchi.local` and pick VIII-A, then VIII-B.
+Both work: they are class teacher of one and teach Maths to the whole class. Any
+other section returns *"You can only take attendance for sections you teach."*
+That comes from the timetable, not from the role.
+
+### `/attendance/report`
+
+Per-student totals over a date range, with anyone below 75% in red.
+
+The number that matters is **Working days**. It comes from the school calendar —
+total days, minus weekly offs, minus declared holidays — *not* from counting the
+days someone happened to take the register. Dividing by marked days would quietly
+exclude every day nobody bothered, which flatters the school and misleads the
+parent.
+
+### `/calendar`
+
+The working week and the holiday list. It looks like a settings page; it is
+actually the denominator of every percentage above. Add a holiday and the report
+percentages change immediately, because the screen invalidates them on save.
+
+### `/notices` — the notice board
+
+Write a notice, choose who it is for, choose which channels to send over, save it
+as a **draft**. Publishing is a separate button behind a confirmation.
+
+Publishing is separate because it is irreversible in the only way that matters:
+it pushes to every recipient's phone, and no amount of deleting recalls a message
+already delivered. For the same reason a published notice **cannot be edited** —
+archive it and post a new one.
+
+Channels are tried **in order** until one reaches each person: WhatsApp, then
+SMS, then push, then in-app. A parent without WhatsApp still gets an SMS. A
+parent with none of those is recorded as `skipped`, with the reason stored — not
+silently dropped.
+
+**Try it:** publish a notice to "All parents" as `admin@dps-ranchi.local`, then
+sign in as `parent@dps-ranchi.local`. It is in the list and in the notification
+bell. Sign in as `librarian@dps-ranchi.local` and it is not there at all —
+librarians were not addressed.
+
+### The notification bell
+
+Top-right of every page. It polls every 60 seconds rather than holding an open
+connection, because a live socket per signed-in user is a cost the demo server
+does not need to pay for a message that can wait a minute. Real-time arrives with
+mobile push, where it actually matters.
+
 ### `/branches`
 
-This is the one complete feature, and it is the template every future module
-follows.
+The R0 template every later module follows.
 
 - **Viewing** the list needs the `tenant.read` permission
 - The **"Add branch"** button only appears if you have `tenant.manage`
@@ -865,6 +991,23 @@ both.
 | Login says "Incorrect username or password" but you are sure | 5 failed attempts locks the account 15 minutes | Wait, or clear `locked_until` in `control.users` |
 | Port 5432 already in use | Another Postgres is installed | Stop it, or change the port in `docker-compose.yml` |
 | PowerShell "cannot be loaded because running scripts is disabled" | Script execution policy | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| Postgres: `could not open file "base/…": Read-only file system`, or `docker build` fails with `read-only file system` | **The `C:` drive is full.** Docker's VM disk lives on `C:` and goes read-only when it runs out of room. Nothing will build or run until space is freed. | See below |
+| Teacher can read a section one day and gets 404 the next | The seeder was re-run. It resets every demo login to the primary campus | Re-run `seed` — it re-aligns the teacher to their staff record's branch |
+
+**When `C:` fills up** — this happened during R2 and cost an hour. Free space
+first, *then* restart Docker Desktop; all four caches regenerate on next use:
+
+```powershell
+go clean -modcache          # ~1.7 GB
+go clean -cache             # ~0.9 GB
+npm cache clean --force     # ~0.9 GB
+Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+Then, once Docker is writable again: `docker builder prune -f`.
+
+Permanent fix: move Docker's disk image to another drive in **Docker Desktop →
+Settings → Resources → Advanced → Disk image location**.
 
 ---
 

@@ -26,7 +26,11 @@ func (h *Handler) Routes(g *gin.RouterGroup) {
 	// "summary" are never parsed as an identifier.
 	g.GET("/attendance/roster", read, h.Roster)
 	g.POST("/attendance/mark", mark, h.Mark)
-	g.GET("/attendance/summary", read, h.Summary)
+	// Reachable two ways: a class teacher through attendance.read (their own
+	// sections) and the accounts office through attendance.report (every section,
+	// without marking rights). The service applies whichever is wider.
+	g.GET("/attendance/summary",
+		middleware.RequireAnyPermission("attendance.read", "attendance.report"), h.Summary)
 	g.GET("/attendance/staff", staffRead, h.StaffRoster)
 	g.POST("/attendance/staff/mark", staffMark, h.MarkStaff)
 	g.GET("/attendance/student/:id", read, h.Student)

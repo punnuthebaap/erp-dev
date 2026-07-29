@@ -421,16 +421,17 @@ func (r *Repository) AbsentGuardians(ctx context.Context, tx pgx.Tx, branchID uu
 		)
 		SELECT s.id, s.first_name || COALESCE(' ' || s.last_name, ''),
 		       c.name || ' ' || sec.name,
-		       COALESCE(g.name, ''), COALESCE(g.phone, s.phone, ''), d.status
+		       COALESCE(g.name, ''), COALESCE(g.phone, s.phone, ''), d.status,
+		       COALESCE(g.user_id, s.user_id)
 		  FROM day d
 		  JOIN student_enrollments en ON en.id = d.enrollment_id
 		  JOIN students s   ON s.id = en.student_id
 		  JOIN sections sec ON sec.id = en.section_id
 		  JOIN classes c    ON c.id = sec.class_id
 		  LEFT JOIN LATERAL (
-		      SELECT g.name, g.phone FROM guardians g
-		       WHERE g.student_id = s.id AND g.phone IS NOT NULL
-		       ORDER BY g.is_primary DESC
+		      SELECT g.name, g.phone, g.user_id FROM guardians g
+		       WHERE g.student_id = s.id AND (g.phone IS NOT NULL OR g.user_id IS NOT NULL)
+		       ORDER BY g.is_primary DESC, (g.user_id IS NOT NULL) DESC
 		       LIMIT 1
 		  ) g ON true
 		 WHERE d.status IN ('absent', 'half_day')`, branchID, date)
@@ -443,7 +444,7 @@ func (r *Repository) AbsentGuardians(ctx context.Context, tx pgx.Tx, branchID uu
 	for rows.Next() {
 		var a AbsenceContact
 		if err := rows.Scan(&a.StudentID, &a.StudentName, &a.ClassSection,
-			&a.GuardianName, &a.Phone, &a.Status); err != nil {
+			&a.GuardianName, &a.Phone, &a.Status, &a.UserID); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -452,6 +453,10 @@ func (r *Repository) AbsentGuardians(ctx context.Context, tx pgx.Tx, branchID uu
 }
 
 // AbsenceContact is what the notification worker needs and nothing more.
+//
+// UserID matters as much as Phone: without it the in_app channel can never fire,
+// so an alert to a guardian who uses the app but whose number is missing would be
+// recorded as unreachable while they are looking straight at their inbox.
 type AbsenceContact struct {
 	StudentID    uuid.UUID
 	StudentName  string
@@ -459,6 +464,7 @@ type AbsenceContact struct {
 	GuardianName string
 	Phone        string
 	Status       string
+	UserID       *uuid.UUID
 }
 
 // ─── staff attendance ────────────────────────────────────────────────────────

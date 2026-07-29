@@ -120,7 +120,7 @@ func main() {
 				// dedupe_key is (student, date), not (notification, attempt). A
 				// teacher correcting the register, a retried job and a cron that
 				// fires twice all collapse to one message to one parent.
-				ok, err := noticeRepo.EnqueueOne(ctx, tc.Tx, p.BranchID, &sid, ct.Phone,
+				ok, err := noticeRepo.EnqueueOne(ctx, tc.Tx, p.BranchID, &sid, ct.UserID, ct.Phone,
 					"attendance.absent", "Absence alert", body,
 					"absent:"+sid.String()+":"+p.Date,
 					[]string{notify.ChannelWhatsApp, notify.ChannelSMS, notify.ChannelPush, notify.ChannelInApp})

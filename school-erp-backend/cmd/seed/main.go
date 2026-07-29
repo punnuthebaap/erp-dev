@@ -166,12 +166,24 @@ func main() {
 func linkTeacher(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, schema string) {
 	q := pgx.Identifier{schema}.Sanitize()
 
+	// Prefer the record already linked to a teacher login, falling back to any
+	// unlinked one.
+	//
+	// The early-return-if-already-linked version of this was not idempotent: the
+	// upsert above resets every demo login's branch_id to the primary campus, so
+	// a second run put the teacher back in the wrong branch and then skipped the
+	// re-alignment because staff.user_id was already set. The symptom was a
+	// teacher who could read their own sections yesterday and got 404 today.
 	var staffID, branchID uuid.UUID
-	err := pool.QueryRow(ctx, fmt.Sprintf(
-		`SELECT id, branch_id FROM %s.staff WHERE user_id IS NULL ORDER BY employee_code LIMIT 1`, q),
-	).Scan(&staffID, &branchID)
+	err := pool.QueryRow(ctx, fmt.Sprintf(`
+		SELECT s.id, s.branch_id
+		  FROM %s.staff s
+		  LEFT JOIN control.users u ON u.id = s.user_id AND u.role_key = 'teacher'
+		 WHERE s.status <> 'left'
+		 ORDER BY (u.id IS NOT NULL) DESC, s.employee_code
+		 LIMIT 1`, q)).Scan(&staffID, &branchID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return // already linked, or no staff imported yet
+		return // no staff imported yet
 	}
 	if err != nil {
 		log.Error("find a staff record to link", "error", err)
@@ -244,9 +256,21 @@ func linkFamily(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, schem
 			continue
 		}
 
-		// For the parent this updates only the primary guardian: a login that
-		// mapped to both parents would make guardians.user_id ambiguous, and the
-		// 'own' scope query would return the child twice.
+		// Clear this login's existing links first.
+		//
+		// Without this, seeding twice accumulates: the student login ended up
+		// attached to two unrelated students, and 'own' scope — which resolves
+		// through students.user_id — returned both. That is a demo annoyance here
+		// and a privacy breach in production, so the link is treated as
+		// one-to-one and re-established rather than added to.
+		if _, err := pool.Exec(ctx, fmt.Sprintf(
+			`UPDATE %s.%s SET user_id = NULL WHERE user_id = $1`, q, l.table), userID); err != nil {
+			log.Error("clear previous demo link", "role", l.role, "error", err)
+			continue
+		}
+
+		// For the parent this attaches only the primary guardian: a login mapped
+		// to both parents would return the same child twice.
 		where := "id = $2"
 		if l.role == "parent" {
 			where = "student_id = $2 AND is_primary"
