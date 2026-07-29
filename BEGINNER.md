@@ -308,26 +308,32 @@ no human ever types.
 
 ### What each role can currently do
 
-R0 (the current stage) built the foundation: logins, permissions, schools and
-branches. The role differences are **real and enforced**, but there are only a
-few screens to see them on yet:
+Role differences are **real and enforced by the server**, and there are now
+enough screens to see them clearly:
 
-| Role | Permissions | Can view branches? | Can create a branch? |
-|---|---|---|---|
-| Super Admin | 9 | ✅ | ✅ |
-| Admin | 7 | ✅ | ❌ 403 |
-| Accountant | 2 | ✅ | ❌ 403 |
-| Receptionist | 2 | ✅ | ❌ 403 |
-| Teacher | 1 | ✅ | ❌ 403 |
-| Librarian | 1 | ✅ | ❌ 403 |
-| Student / Parent | 1 | ✅ | ❌ 403 |
+| Role | Permissions | Students | Classes | Staff | Import |
+|---|---|---|---|---|---|
+| Super Admin | 23 | view + admit | view + create | view + add | ✅ |
+| Admin | 19 | view + admit | view + create | view + add | ✅ |
+| Receptionist | 8 | view + admit | view | ❌ | ❌ |
+| Accountant | 6 | view | ❌ | view | ❌ |
+| Teacher | 5 | view | view | ❌ | ❌ |
+| Parent | 5 | **own children only** | ❌ | ❌ | ❌ |
+| Student | 4 | **self only** | ❌ | ❌ | ❌ |
+| Librarian | 3 | view | ❌ | view | ❌ |
 
-Sign in as `teacher@dps-ranchi.local` and you will see a smaller sidebar than the
-Super Admin — that is the permission system working, not a bug.
+Sign in as `teacher@dps-ranchi.local` and the sidebar is shorter than the Super
+Admin's — that is the permission system working, not a bug.
+
+**The most interesting one to try:** sign in as `parent@dps-ranchi.local` and open
+Students. You see only the child that login is a guardian of. Ask for another
+student directly and you get **404, not 403** — a 403 would confirm that child
+exists, which is itself information a parent should not have.
 
 **Being honest about scope:** attendance, fees, exams, homework and timetable do
-**not exist yet**. They are R1–R6. What exists today is the platform everything
-else will be built on.
+**not exist yet** — they are R2–R6. What exists is the platform (R0) and the
+academic core everything else hangs off (R1): sessions, classes, sections,
+subjects, staff, students, guardians, and bulk import.
 
 ---
 
@@ -399,14 +405,39 @@ You will see `control`, `public`, and one `school_*` schema per school.
 | `permissions` | The catalogue of all possible permissions |
 | `audit_log` | Every change anyone made |
 
-**`school_dps_ranchi` schema — only this school:**
+**`school_dps_ranchi` schema — only this school (20 tables):**
 
 | Table | Contains |
 |---|---|
 | `branches` | This school's campuses |
-| `roles` | This school's 8 roles |
-| `role_permissions` | What each role is allowed to do |
+| `roles` / `role_permissions` | This school's 8 roles and what each may do |
+| `academic_sessions` | 2026-27 etc. Exactly one is active |
+| `classes` / `sections` | The teaching structure for a session |
+| `subjects` / `class_subjects` | Subjects and which class/teacher takes them |
+| `staff` | Employees |
+| `students` | Student records |
+| `student_enrollments` | **Which class and section each student is in, per session** |
+| `guardians` | Parents and guardians |
+| `student_categories` / `houses` | General/OBC/SC/ST/EWS/RTE, and school houses |
+| `departments` / `designations` | Staff organisation |
+| `import_jobs` / `import_rows` | Bulk import history and every staged row |
 | `settings` | This school's configuration |
+
+### The one table worth understanding: `student_enrollments`
+
+A student's class and section are **not** columns on `students`. They live in
+`student_enrollments`, one row per student per session.
+
+This looks like extra work until you need any of these, all of which are normal:
+
+- A student repeats a year → two enrolments, different classes, both true
+- A student moves section in November → the row updates; history stays intact
+- "Which section was Aarav in during 2025-26?" → still answerable in 2030
+
+If class/section lived on the student row, promoting everyone in April would
+**overwrite** last year's answer, and last year's report cards and attendance
+would silently point at the wrong class. Every later module — attendance, fees,
+exams — joins through this table for that reason.
 
 To see a table's contents: right-click it → **View/Edit Data** → **All Rows**.
 
@@ -474,6 +505,30 @@ SELECT rp.permission_code, rp.scope
 FROM school_dps_ranchi.role_permissions rp
 JOIN school_dps_ranchi.roles r ON r.id = rp.role_id
 WHERE r.key = 'teacher';
+
+-- The roster, the way the app assembles it: student + placement + guardian
+SELECT s.admission_no, s.first_name, s.last_name,
+       c.name AS class, sec.name AS section, e.roll_no,
+       g.name AS primary_guardian, g.phone
+FROM school_dps_ranchi.students s
+JOIN school_dps_ranchi.student_enrollments e ON e.student_id = s.id
+JOIN school_dps_ranchi.classes  c   ON c.id   = e.class_id
+JOIN school_dps_ranchi.sections sec ON sec.id = e.section_id
+LEFT JOIN school_dps_ranchi.guardians g ON g.student_id = s.id AND g.is_primary
+WHERE s.status = 'active'
+ORDER BY c.level, sec.name, e.roll_no;
+
+-- Every import and what it did
+SELECT original_filename, entity, status,
+       total_rows, valid_rows, invalid_rows, imported_rows
+FROM school_dps_ranchi.import_jobs
+ORDER BY created_at DESC;
+
+-- Why did a row fail? (errors are stored per cell)
+SELECT row_number, status, errors
+FROM school_dps_ranchi.import_rows
+WHERE status = 'invalid'
+ORDER BY row_number;
 
 -- Recent activity
 SELECT created_at, action, status, ip FROM control.audit_log
@@ -600,6 +655,83 @@ school customises anything.
 Currently shows your school, your role, and how many permissions you hold. It is a
 placeholder: real widgets (today's fee collection, attendance %, pending
 approvals) arrive with R2 and R3, once there is data to show.
+
+### `/classes` — and why it is also the setup screen
+
+A brand-new school has no **academic session**, and without one it cannot have
+classes at all: every class belongs to a (branch, session) pair. So rather than
+showing an error next to an unusable table, this screen becomes the one action
+that helps — create and activate a session (e.g. "2026-27").
+
+Once a session exists you get a card per class, each listing its sections with
+live student counts and the class teacher's name.
+
+**Why sections and not just classes?** Because a student is admitted into a
+*section*, and attendance, timetables and report cards are all produced per
+section.
+
+### `/students`
+
+The roster, with search (name, admission number or phone), a section filter and
+paging — plus the admission form.
+
+Admission does three things in **one transaction**: creates the student, places
+them in a class and section for the current session, and records their guardians.
+If any part fails, none of it is saved. A child in the database with no class, or
+with no contactable adult, is not a state worth keeping.
+
+Two details worth noticing:
+- **Class and section are one dropdown.** A section already implies its class, so
+  two dropdowns would let you pick a mismatched pair the server would reject.
+- **Admission number is optional.** Leave it blank and the server generates the
+  next one for that branch.
+
+**Try it:** admit a student, then try to admit another with the same roll number
+in the same section — you get a clear 409, not a database error.
+
+### `/staff`
+
+Teachers, accountants, librarians and everyone else the school employs. Searchable
+and paged.
+
+A staff record is deliberately **separate from a login**. Schools import their
+whole roster on day one and hand out logins later, or never for support staff.
+
+### `/imports` — bulk data loading
+
+The screen that makes onboarding a real school possible. Nobody hand-types 5,000
+students.
+
+Four steps: **pick what → download the template → upload → review → commit.**
+
+The review step is not optional. Every upload is created as a *dry run*: the
+server reads and checks the file, but writes nothing until you press the import
+button. You see how many rows are good, how many have problems, and exactly what
+is wrong with each one:
+
+```
+row 4: [class]         class "IX" section "C" does not exist — import classes first
+row 5: [date_of_birth] "31/02/2010" is not a valid date — use DD/MM/YYYY or YYYY-MM-DD
+       [father_phone]  "98765" is not a valid phone number
+row 6: [admission_no]  duplicate of row 2 in this file
+```
+
+**Import in the order shown on screen**: classes → staff → students. Students
+reference their class and section *by name*, so those must already exist.
+
+Other things it handles, because real school spreadsheets are messy:
+- `First Name`, `first name` and `first_name` are all the same column
+- `12/05/1988` and `1988-05-12` both parse; `31/02/2010` is rejected
+- `M` and `F` become male/female; `+91 98765 43210` becomes `9876543210`
+- Blank rows at the end of the file are ignored, not reported as errors
+
+**Safe to re-run.** Rows are matched on admission number (or employee code), so
+fixing your file and uploading again *updates* the same students rather than
+creating duplicates. That is why the default is to refuse a file with any errors —
+correcting and retrying costs nothing.
+
+**Try it:** import the same student file twice. The second run reports the rows as
+"updated" and the student count does not change.
 
 ### `/branches`
 

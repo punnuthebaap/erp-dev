@@ -1,7 +1,7 @@
 # School ERP — Project Handoff & Development Context
 
-**Status:** R0 complete (both repos). Next phase: R1.
-**Last updated:** 28 July 2026
+**Status:** R0 and R1 complete (both repos). Next phase: R2.
+**Last updated:** 29 July 2026
 **Repos:** `school-erp-backend/` (Go) · `school-erp-frontend/` (Turborepo)
 
 ---
@@ -491,8 +491,8 @@ hardware (capex + field support), generic AI chatbot (only grounded AI is hard t
 | Phase | Modules | Why this order | Effort |
 |---|---|---|---|
 | **R0** ✅ **DONE** | Repo scaffold both sides, Docker Compose, CI-ready, control schema + `TenantResolver`, per-schema migrations, **Auth + RBAC**, school/branch onboarding, System Settings base, audit log, object storage, Notification skeleton, OTel/Sentry hooks | Nothing else can be built or tested without tenancy, identity and permissions. The only phase that cannot be retrofitted. | L |
-| **R1** ⬅ **NEXT** | Session & Batch, e-Records, **Student Management**, Academics structure | Every downstream module keys off `student_id`, `class_section_id`, `session_id`. Also produces real seed data. | L |
-| **R2** | **Attendance**, mobile app shell, Notice Board, push + WhatsApp outbound live | First daily-use module and the reason parents install the app. Proves the whole stack end-to-end. Establishes adoption before asking parents to pay through it. | M |
+| **R1** ✅ **DONE** | Academic sessions, Academics (classes/sections/subjects), Staff, **Student Management** (admission → enrolment → guardians), **bulk import engine** | Every downstream module keys off `student_id`, `section_id`, `session_id`. The import engine landed here because students are the first and largest import, so R2–R11 each add an importer rather than an uploader. | L |
+| **R2** ⬅ **NEXT** | **Attendance**, mobile app shell, Notice Board, push + WhatsApp outbound live | First daily-use module and the reason parents install the app. Proves the whole stack end-to-end. Establishes adoption before asking parents to pay through it. | M |
 | **R3** ⟵ *demo cut line* | **Double-entry ledger core**, Fee Collection, Online Fee Payment, Passbook, receipts | The #1 buying reason. Ledger first so C3–C6 are views, not new tables. **R0–R3 = sellable demo + pilot MVP.** | L |
 | **R4** | Timetable Generator, Homework, teacher app surfaces, substitution basics | Teachers are the adoption bottleneck — if they don't log in, attendance rots. Timetable must precede exams and substitution. | M |
 | **R5** | Examination, Certificates & ID cards, **Report Builder** | Exams need roster + attendance (eligibility) + fees (dues check). Report Builder lands here because it finally has three real datasets — and it is a prerequisite for the WhatsApp bot. | L |
@@ -552,28 +552,108 @@ Dockerfile · docker-compose.yml · Makefile · .env.example
 committed only on 2xx. Repositories take `httpx.Tx(c)`, **never a pool** — this is
 what makes it structurally impossible for one request to touch two schools.
 
-**Endpoints implemented:**
+**Endpoints implemented** (40 routes; `control` at migration 4, tenant at 5,
+20 tables per school schema):
+
 ```
-POST   /api/v1/auth/login            public
-POST   /api/v1/auth/refresh          public
-POST   /api/v1/auth/logout           protected
-POST   /api/v1/auth/change-password  protected
-GET    /api/v1/auth/me               protected
-POST   /api/v1/schools               platform
-GET    /api/v1/schools               platform
-GET    /api/v1/branches              tenantScoped · tenant.read
-POST   /api/v1/branches              tenantScoped · tenant.manage
-GET    /api/v1/roles                 tenantScoped · role.read
-GET    /healthz  GET /readyz
+# auth
+POST   /api/v1/auth/login | /refresh                     public
+POST   /api/v1/auth/logout | /change-password            protected
+GET    /api/v1/auth/me                                   protected
+
+# platform console (no tenant context)
+GET|POST /api/v1/schools                                 platform
+
+# R0 — tenant
+GET|POST /api/v1/branches            tenant.read | tenant.manage
+GET      /api/v1/roles               role.read
+
+# R1 — sessions
+GET|POST /api/v1/sessions            session.read | session.manage
+GET      /api/v1/sessions/active     session.read
+POST     /api/v1/sessions/:id/activate  session.manage
+
+# R1 — academics
+GET|POST /api/v1/classes                       academics.read | academics.manage
+GET|POST /api/v1/classes/:id/sections          academics.read | academics.manage
+POST     /api/v1/classes/:id/subjects          academics.manage
+GET|POST /api/v1/subjects                      academics.read | academics.manage
+
+# R1 — staff
+GET|POST  /api/v1/staff              staff.read | staff.manage
+GET|PATCH /api/v1/staff/:id          staff.read | staff.manage
+GET       /api/v1/staff/teachers     staff.read
+
+# R1 — students
+GET|POST  /api/v1/students                 student.read | student.manage
+GET|PATCH /api/v1/students/:id             student.read | student.manage
+POST      /api/v1/students/:id/transfer    student.manage
+GET|POST  /api/v1/students/:id/guardians   guardian.read | guardian.manage
+
+# R1 — bulk import
+GET|POST /api/v1/imports                     import.read | import.execute
+GET      /api/v1/imports/:id                 import.read
+GET      /api/v1/imports/:id/rows            import.read
+GET      /api/v1/imports/:id/errors.csv      import.read
+GET      /api/v1/imports/templates/:entity   import.read
+POST     /api/v1/imports/:id/commit          import.execute
+
+GET /healthz   GET /readyz
 ```
 
 **Migrations shipped:**
 - `control/000001_init` — tenants, permissions, users, refresh_tokens,
   **partitioned** audit_log, `ensure_monthly_partitions()`
 - `control/000002_seed_permissions` — 9 R0 permission codes
+- `control/000003_audit_partitions` — repairs pre-fix databases
+- `control/000004_seed_permissions_r1` — 14 R1 permission codes
 - `tenant/000001_init` — branches, roles, role_permissions, settings,
   `current_branch_scope()`, **8 seeded system roles**
-- `tenant/000002_seed_role_permissions` — default grants per role
+- `tenant/000002_seed_role_permissions` — R0 default grants
+- `tenant/000003_academic_core` — sessions, departments, designations, staff,
+  classes, sections, subjects, class_subjects, student_categories, houses,
+  students, student_enrollments, guardians
+- `tenant/000004_imports` — import_jobs, import_rows
+- `tenant/000005_seed_role_permissions_r1` — R1 default grants
+
+**Permissions granted per role** (verified in a live schema): super_admin 23,
+admin 19, receptionist 8, accountant 6, parent 5, teacher 5, student 4,
+librarian 3.
+
+**R1 modelling decisions that later phases depend on:**
+- A student's class/section is **not** on `students`. It is a row in
+  `student_enrollments` per session, which is what makes promotion, repetition
+  and mid-year transfer expressible and keeps last year's placement answerable.
+  Attendance (R2), fees (R3) and exams (R5) all join through that table.
+- `classes.level` is numeric so promotion is arithmetic, not a Roman-numeral
+  lookup. Pre-primary goes negative: Nursery -2, LKG -1, UKG 0.
+- The **branch is derived from the class** on admission rather than taken from
+  the request body; a class belongs to exactly one branch, so accepting both only
+  created a way for them to disagree.
+- `httpx.BranchFilter` turns a permission's scope into a query filter. Two rules
+  applied everywhere: a branch-scoped user's `branch_id` in a request body is
+  ignored rather than trusted, and a record outside scope returns **404, not
+  403** — a 403 confirms the record exists.
+- **`own` scope is enforced in the repository**, not the middleware: students see
+  themselves, parents see students they are a guardian of.
+
+**Import engine** (`internal/modules/imports`) — one generic engine, each module
+registers an `Importer` (Entity, Columns, Validate, Commit). Registered: classes,
+staff, students. Key properties:
+- Two-phase by construction: jobs are created `dry_run` and only write when
+  `commit` is called, so a file is always previewed.
+- Rows upsert on their natural key (`admission_no`, `employee_code`), which is
+  what makes `strict` a safe default — fixing and re-uploading cannot duplicate.
+- Duplicates *within one file* are caught during validation; a unique index only
+  notices the second occurrence after the first has been written.
+- Foreign keys resolve during validation, so "class IX section C does not exist"
+  appears in the preview rather than failing mid-write.
+- The error report is generated on demand from staging (no storage dependency,
+  cannot go stale) and cells starting `= + - @` are apostrophe-prefixed, since a
+  downloaded report echoing imported data is a formula-injection path.
+- **Runs inside the HTTP request**, capped at `MaxRows = 5000`. The worker is not
+  yet tenant-aware. The job/row tables already model the async states, so moving
+  execution to Asynq is a call-site change, not schema or API.
 
 **Security properties implemented (do not regress):**
 - argon2id (19 MiB, t=2, p=1) password hashing
@@ -618,9 +698,16 @@ packages/types       wire types mirroring Go DTOs + PermissionCode union + can()
 packages/api-client  ApiClient (transport, auth, refresh-and-replay, timeouts), ApiError, endpoints
 ```
 
-**Web screens:** `/login` · `/dashboard` · `/branches` (list + create, permission-gated)
+**Web screens:** `/login` · `/dashboard` · `/branches` · `/students` (roster +
+admission form) · `/classes` (also the session-setup screen) · `/staff` ·
+`/imports` (wizard: pick entity → template → upload → review → commit)
 **BFF routes:** `/api/auth/login` · `/api/auth/refresh` · `/api/auth/logout`
 **Mobile screens:** `login` · `(tabs)/index`, role-filtered tab set
+
+Screens never call `fetch` directly — the sole exception is the import upload,
+which is multipart and so bypasses the JSON client; it takes the token as an
+argument rather than reaching for it. New API calls go in
+`packages/api-client/src/endpoints.ts` first.
 
 **Auth model differs by platform, deliberately:**
 
@@ -650,10 +737,22 @@ boundary** — every route is re-checked server-side.
 **NOT verified:** never run against the live Go API. The wire contract is
 hand-maintained (TS types mirror Go DTOs) and unverified at runtime.
 
-**Known gotcha:** never hand-pin `react` or `react-native` in `apps/mobile` —
-always let `npx expo install` resolve the matrix. A hand-pinned React 18 (Expo)
-against React 19 (Next) produced duplicate React copies and a
-`useContext of null` prerender failure. Recurs on every Expo SDK bump.
+**Known gotchas:**
+- Never hand-pin `react` or `react-native` in `apps/mobile` — always let
+  `npx expo install` resolve the matrix. A hand-pinned React 18 (Expo) against
+  React 19 (Next) produced duplicate React copies and a `useContext of null`
+  prerender failure. Recurs on every Expo SDK bump.
+- **`QueryExecModeExec` has three known consequences**, all encountered in R1.
+  Because there is no statement description, pgx cannot infer parameter types:
+  a `[]uuid.UUID` fails client-side with `OID 0` (pass `[]string` and cast
+  `::uuid[]`); a `[]byte` bound to `jsonb` is encoded as bytea and rejected as
+  invalid JSON (pass a `string` and cast `::jsonb`); adding a cast to the SQL
+  does not help, because the failure is at encode time before the query is sent.
+  Expect this class of bug whenever a new parameter type is introduced.
+- Never discard a DB error inside the request transaction (`_ = repo.Something()`).
+  It poisons the transaction and the failure resurfaces somewhere unrelated as
+  `current transaction is aborted`, with the real cause gone.
+- A literal UTF-8 BOM in Go source is a compile error; write `string(rune(0xFEFF))`.
 
 ---
 
@@ -761,22 +860,35 @@ school's `roles` table should contain 8 rows.
 
 ## 13. Where to resume
 
-**Immediate next step: R1.**
+**Immediate next step: R2 — Attendance.**
 
-Modules: Session & Batch Management · e-Records · **Student Management
-(enquiry → admission → enrolment)** · Academics structure (classes, sections,
-subjects, teacher assignment, promotion).
+Modules: student + staff attendance capture, the mobile app shell, Notice Board,
+and the Notification Service going live (WhatsApp/push outbound with channel
+fallback).
 
-**Before writing R1 code:**
-1. ~~Run the backend smoke test~~ — **done**, two defects found and fixed (§14).
-2. ~~`git init` + commit R0~~ — **done**, pushed to
-   `https://github.com/punnuthebaap/erp-dev`.
-3. **Remaining:** verify the frontend against the running API — `npm run web`,
-   sign in as a provisioned school admin, load `/branches`, add one. This is the
-   only R0 path still untested at runtime.
-4. Schedule `ensure_monthly_partitions('audit_log', 3)` monthly (R2 scheduler
-   work). Until then the DEFAULT partition absorbs overflow, which silently
-   recreates the problem migration 000003 had to repair.
+R2 is where several deferred items come due:
+1. **Make the worker tenant-aware.** It currently has no tenant resolution, which
+   is why the import engine runs in-request. Notifications need it anyway; doing
+   it once unblocks both.
+2. **Schedule `ensure_monthly_partitions('audit_log', 3)` monthly.** Until then
+   the DEFAULT partition absorbs overflow, silently recreating the problem
+   migration `control/000003` had to repair. `attendance` will need the same
+   treatment from its first migration.
+3. **Attendance is the first high-volume table** — period-wise it is 8 rows per
+   student per day. Partition by month in the migration that creates it, while it
+   is empty (see §14: adding a partition after rows land in DEFAULT fails).
+4. Add a **CI workflow** — build, vet, test, tsc, next build. Still absent.
+
+**Longer-standing gaps carried into R2:**
+- Provisioning a school does not create an academic session, so a new school's
+  first screen is the session-setup state on `/classes`. Consider seeding a
+  session during provisioning.
+- Student and parent logins are not created by admission; the seeder links them
+  manually. Auto-provisioning is R2 work, since it is push notifications that
+  make parent logins worth having.
+- RLS policies are defined in the tenant schema but **not enabled**. Branch
+  scoping is currently enforced in the repository layer only. Enabling `FORCE ROW
+  LEVEL SECURITY` needs a pass with the repositories in place to test against.
 
 **When building R1, follow the established patterns exactly:**
 - New tenant tables → a new `internal/platform/database/sql/tenant/000003_*.up.sql`
@@ -821,3 +933,7 @@ was verified versus what only compiles.
 | Setup commands | `cp` / `make` / `openssl` | **`cmd/keygen`, `make.ps1`, `npm run setup`** | None of the three exist on Windows `cmd.exe`; the documented setup failed at line 1 |
 | `CREATE EXTENSION` | unqualified | **`WITH SCHEMA public`** | Under `SET LOCAL search_path`, extensions install into the *first* schema on the path, making the types invisible everywhere else |
 | audit_log partitions | function defined, never called | **created in 000001, before any rows exist** | Postgres validates a new partition's range against existing DEFAULT-partition rows and refuses (SQLSTATE 23514) once data has accumulated |
+| Trusted proxies | hardcoded RFC1918 | **`TRUSTED_PROXIES`, default empty** | The Docker bridge sits inside `172.16.0.0/12`, so any client on it could forge `X-Forwarded-For` — bypassing the per-IP login throttle and poisoning the audit log |
+| Postgres host port | 5432 | **55432** | The PostgreSQL Windows installer that ships with pgAdmin 4 auto-starts a service on 5432; host connections reached it instead of the container and failed as "password authentication failed for user erp" |
+| Admission `branch_id` | required in the request | **derived from `class_id`** | A class belongs to exactly one branch, so accepting both only created a way for them to disagree |
+| Import execution | presigned S3 upload + async worker | **in-request, capped at 5000 rows, error report generated on demand** | No R2 credentials locally and the worker is not tenant-aware. Generating the report from staging is also strictly better: no stale artifacts. Schema and API already support the async form |

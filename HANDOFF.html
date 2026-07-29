@@ -44,8 +44,8 @@
 <body>
 <main>
 <h1>School ERP — Project Handoff &amp; Development Context</h1>
-<p><strong>Status:</strong> R0 complete (both repos). Next phase: R1.
-<strong>Last updated:</strong> 28 July 2026
+<p><strong>Status:</strong> R0 and R1 complete (both repos). Next phase: R2.
+<strong>Last updated:</strong> 29 July 2026
 <strong>Repos:</strong> <code>school-erp-backend/</code> (Go) · <code>school-erp-frontend/</code> (Turborepo)</p>
 <hr>
 <h2>0. How to use this document</h2>
@@ -963,13 +963,13 @@ hardware (capex + field support), generic AI chatbot (only grounded AI is hard t
 <td>L</td>
 </tr>
 <tr>
-<td><strong>R1</strong> ⬅ <strong>NEXT</strong></td>
-<td>Session &amp; Batch, e-Records, <strong>Student Management</strong>, Academics structure</td>
-<td>Every downstream module keys off <code>student_id</code>, <code>class_section_id</code>, <code>session_id</code>. Also produces real seed data.</td>
+<td><strong>R1</strong> ✅ <strong>DONE</strong></td>
+<td>Academic sessions, Academics (classes/sections/subjects), Staff, <strong>Student Management</strong> (admission → enrolment → guardians), <strong>bulk import engine</strong></td>
+<td>Every downstream module keys off <code>student_id</code>, <code>section_id</code>, <code>session_id</code>. The import engine landed here because students are the first and largest import, so R2–R11 each add an importer rather than an uploader.</td>
 <td>L</td>
 </tr>
 <tr>
-<td><strong>R2</strong></td>
+<td><strong>R2</strong> ⬅ <strong>NEXT</strong></td>
 <td><strong>Attendance</strong>, mobile app shell, Notice Board, push + WhatsApp outbound live</td>
 <td>First daily-use module and the reason parents install the app. Proves the whole stack end-to-end. Establishes adoption before asking parents to pay through it.</td>
 <td>M</td>
@@ -1091,27 +1091,107 @@ Dockerfile · docker-compose.yml · Makefile · .env.example
 <p><code>tenantScoped</code> opens <strong>one transaction per request</strong>, pinned to the school schema,
 committed only on 2xx. Repositories take <code>httpx.Tx(c)</code>, <strong>never a pool</strong> — this is
 what makes it structurally impossible for one request to touch two schools.</p>
-<p><strong>Endpoints implemented:</strong></p>
-<pre><code>POST   /api/v1/auth/login            public
-POST   /api/v1/auth/refresh          public
-POST   /api/v1/auth/logout           protected
-POST   /api/v1/auth/change-password  protected
-GET    /api/v1/auth/me               protected
-POST   /api/v1/schools               platform
-GET    /api/v1/schools               platform
-GET    /api/v1/branches              tenantScoped · tenant.read
-POST   /api/v1/branches              tenantScoped · tenant.manage
-GET    /api/v1/roles                 tenantScoped · role.read
-GET    /healthz  GET /readyz
+<p><strong>Endpoints implemented</strong> (40 routes; <code>control</code> at migration 4, tenant at 5,
+20 tables per school schema):</p>
+<pre><code># auth
+POST   /api/v1/auth/login | /refresh                     public
+POST   /api/v1/auth/logout | /change-password            protected
+GET    /api/v1/auth/me                                   protected
+
+# platform console (no tenant context)
+GET|POST /api/v1/schools                                 platform
+
+# R0 — tenant
+GET|POST /api/v1/branches            tenant.read | tenant.manage
+GET      /api/v1/roles               role.read
+
+# R1 — sessions
+GET|POST /api/v1/sessions            session.read | session.manage
+GET      /api/v1/sessions/active     session.read
+POST     /api/v1/sessions/:id/activate  session.manage
+
+# R1 — academics
+GET|POST /api/v1/classes                       academics.read | academics.manage
+GET|POST /api/v1/classes/:id/sections          academics.read | academics.manage
+POST     /api/v1/classes/:id/subjects          academics.manage
+GET|POST /api/v1/subjects                      academics.read | academics.manage
+
+# R1 — staff
+GET|POST  /api/v1/staff              staff.read | staff.manage
+GET|PATCH /api/v1/staff/:id          staff.read | staff.manage
+GET       /api/v1/staff/teachers     staff.read
+
+# R1 — students
+GET|POST  /api/v1/students                 student.read | student.manage
+GET|PATCH /api/v1/students/:id             student.read | student.manage
+POST      /api/v1/students/:id/transfer    student.manage
+GET|POST  /api/v1/students/:id/guardians   guardian.read | guardian.manage
+
+# R1 — bulk import
+GET|POST /api/v1/imports                     import.read | import.execute
+GET      /api/v1/imports/:id                 import.read
+GET      /api/v1/imports/:id/rows            import.read
+GET      /api/v1/imports/:id/errors.csv      import.read
+GET      /api/v1/imports/templates/:entity   import.read
+POST     /api/v1/imports/:id/commit          import.execute
+
+GET /healthz   GET /readyz
 </code></pre>
 <p><strong>Migrations shipped:</strong></p>
 <ul>
 <li><code>control/000001_init</code> — tenants, permissions, users, refresh_tokens,
 <strong>partitioned</strong> audit_log, <code>ensure_monthly_partitions()</code></li>
 <li><code>control/000002_seed_permissions</code> — 9 R0 permission codes</li>
+<li><code>control/000003_audit_partitions</code> — repairs pre-fix databases</li>
+<li><code>control/000004_seed_permissions_r1</code> — 14 R1 permission codes</li>
 <li><code>tenant/000001_init</code> — branches, roles, role_permissions, settings,
 <code>current_branch_scope()</code>, <strong>8 seeded system roles</strong></li>
-<li><code>tenant/000002_seed_role_permissions</code> — default grants per role</li>
+<li><code>tenant/000002_seed_role_permissions</code> — R0 default grants</li>
+<li><code>tenant/000003_academic_core</code> — sessions, departments, designations, staff,
+classes, sections, subjects, class_subjects, student_categories, houses,
+students, student_enrollments, guardians</li>
+<li><code>tenant/000004_imports</code> — import_jobs, import_rows</li>
+<li><code>tenant/000005_seed_role_permissions_r1</code> — R1 default grants</li>
+</ul>
+<p><strong>Permissions granted per role</strong> (verified in a live schema): super_admin 23,
+admin 19, receptionist 8, accountant 6, parent 5, teacher 5, student 4,
+librarian 3.</p>
+<p><strong>R1 modelling decisions that later phases depend on:</strong></p>
+<ul>
+<li>A student&#39;s class/section is <strong>not</strong> on <code>students</code>. It is a row in
+<code>student_enrollments</code> per session, which is what makes promotion, repetition
+and mid-year transfer expressible and keeps last year&#39;s placement answerable.
+Attendance (R2), fees (R3) and exams (R5) all join through that table.</li>
+<li><code>classes.level</code> is numeric so promotion is arithmetic, not a Roman-numeral
+lookup. Pre-primary goes negative: Nursery -2, LKG -1, UKG 0.</li>
+<li>The <strong>branch is derived from the class</strong> on admission rather than taken from
+the request body; a class belongs to exactly one branch, so accepting both only
+created a way for them to disagree.</li>
+<li><code>httpx.BranchFilter</code> turns a permission&#39;s scope into a query filter. Two rules
+applied everywhere: a branch-scoped user&#39;s <code>branch_id</code> in a request body is
+ignored rather than trusted, and a record outside scope returns <strong>404, not
+403</strong> — a 403 confirms the record exists.</li>
+<li><strong><code>own</code> scope is enforced in the repository</strong>, not the middleware: students see
+themselves, parents see students they are a guardian of.</li>
+</ul>
+<p><strong>Import engine</strong> (<code>internal/modules/imports</code>) — one generic engine, each module
+registers an <code>Importer</code> (Entity, Columns, Validate, Commit). Registered: classes,
+staff, students. Key properties:</p>
+<ul>
+<li>Two-phase by construction: jobs are created <code>dry_run</code> and only write when
+<code>commit</code> is called, so a file is always previewed.</li>
+<li>Rows upsert on their natural key (<code>admission_no</code>, <code>employee_code</code>), which is
+what makes <code>strict</code> a safe default — fixing and re-uploading cannot duplicate.</li>
+<li>Duplicates <em>within one file</em> are caught during validation; a unique index only
+notices the second occurrence after the first has been written.</li>
+<li>Foreign keys resolve during validation, so &quot;class IX section C does not exist&quot;
+appears in the preview rather than failing mid-write.</li>
+<li>The error report is generated on demand from staging (no storage dependency,
+cannot go stale) and cells starting <code>= + - @</code> are apostrophe-prefixed, since a
+downloaded report echoing imported data is a formula-injection path.</li>
+<li><strong>Runs inside the HTTP request</strong>, capped at <code>MaxRows = 5000</code>. The worker is not
+yet tenant-aware. The job/row tables already model the async states, so moving
+execution to Asynq is a call-site change, not schema or API.</li>
 </ul>
 <p><strong>Security properties implemented (do not regress):</strong></p>
 <ul>
@@ -1188,9 +1268,15 @@ apps/mobile    Expo SDK 57 (React 19.2.3 / RN 0.86.0), expo-router, one role-awa
 packages/types       wire types mirroring Go DTOs + PermissionCode union + can()/canAtScope()
 packages/api-client  ApiClient (transport, auth, refresh-and-replay, timeouts), ApiError, endpoints
 </code></pre>
-<p><strong>Web screens:</strong> <code>/login</code> · <code>/dashboard</code> · <code>/branches</code> (list + create, permission-gated)
+<p><strong>Web screens:</strong> <code>/login</code> · <code>/dashboard</code> · <code>/branches</code> · <code>/students</code> (roster +
+admission form) · <code>/classes</code> (also the session-setup screen) · <code>/staff</code> ·
+<code>/imports</code> (wizard: pick entity → template → upload → review → commit)
 <strong>BFF routes:</strong> <code>/api/auth/login</code> · <code>/api/auth/refresh</code> · <code>/api/auth/logout</code>
 <strong>Mobile screens:</strong> <code>login</code> · <code>(tabs)/index</code>, role-filtered tab set</p>
+<p>Screens never call <code>fetch</code> directly — the sole exception is the import upload,
+which is multipart and so bypasses the JSON client; it takes the token as an
+argument rather than reaching for it. New API calls go in
+<code>packages/api-client/src/endpoints.ts</code> first.</p>
 <p><strong>Auth model differs by platform, deliberately:</strong></p>
 <table>
 <thead>
@@ -1231,10 +1317,24 @@ boundary</strong> — every route is re-checked server-side.</p>
 <p><strong>Verified:</strong> <code>tsc --noEmit</code> clean × 4 workspaces · <code>next build</code> succeeds (10 routes).
 <strong>NOT verified:</strong> never run against the live Go API. The wire contract is
 hand-maintained (TS types mirror Go DTOs) and unverified at runtime.</p>
-<p><strong>Known gotcha:</strong> never hand-pin <code>react</code> or <code>react-native</code> in <code>apps/mobile</code> —
-always let <code>npx expo install</code> resolve the matrix. A hand-pinned React 18 (Expo)
-against React 19 (Next) produced duplicate React copies and a
-<code>useContext of null</code> prerender failure. Recurs on every Expo SDK bump.</p>
+<p><strong>Known gotchas:</strong></p>
+<ul>
+<li>Never hand-pin <code>react</code> or <code>react-native</code> in <code>apps/mobile</code> — always let
+<code>npx expo install</code> resolve the matrix. A hand-pinned React 18 (Expo) against
+React 19 (Next) produced duplicate React copies and a <code>useContext of null</code>
+prerender failure. Recurs on every Expo SDK bump.</li>
+<li><strong><code>QueryExecModeExec</code> has three known consequences</strong>, all encountered in R1.
+Because there is no statement description, pgx cannot infer parameter types:
+a <code>[]uuid.UUID</code> fails client-side with <code>OID 0</code> (pass <code>[]string</code> and cast
+<code>::uuid[]</code>); a <code>[]byte</code> bound to <code>jsonb</code> is encoded as bytea and rejected as
+invalid JSON (pass a <code>string</code> and cast <code>::jsonb</code>); adding a cast to the SQL
+does not help, because the failure is at encode time before the query is sent.
+Expect this class of bug whenever a new parameter type is introduced.</li>
+<li>Never discard a DB error inside the request transaction (<code>_ = repo.Something()</code>).
+It poisons the transaction and the failure resurfaces somewhere unrelated as
+<code>current transaction is aborted</code>, with the real cause gone.</li>
+<li>A literal UTF-8 BOM in Go source is a compile error; write <code>string(rune(0xFEFF))</code>.</li>
+</ul>
 <hr>
 <h2>12. Local development setup</h2>
 <h3>Already present on this machine</h3>
@@ -1354,22 +1454,35 @@ R0 commit</li>
 </ul>
 <hr>
 <h2>13. Where to resume</h2>
-<p><strong>Immediate next step: R1.</strong></p>
-<p>Modules: Session &amp; Batch Management · e-Records · <strong>Student Management
-(enquiry → admission → enrolment)</strong> · Academics structure (classes, sections,
-subjects, teacher assignment, promotion).</p>
-<p><strong>Before writing R1 code:</strong></p>
+<p><strong>Immediate next step: R2 — Attendance.</strong></p>
+<p>Modules: student + staff attendance capture, the mobile app shell, Notice Board,
+and the Notification Service going live (WhatsApp/push outbound with channel
+fallback).</p>
+<p>R2 is where several deferred items come due:</p>
 <ol>
-<li><del>Run the backend smoke test</del> — <strong>done</strong>, two defects found and fixed (§14).</li>
-<li><del><code>git init</code> + commit R0</del> — <strong>done</strong>, pushed to
-<code>https://github.com/punnuthebaap/erp-dev</code>.</li>
-<li><strong>Remaining:</strong> verify the frontend against the running API — <code>npm run web</code>,
-sign in as a provisioned school admin, load <code>/branches</code>, add one. This is the
-only R0 path still untested at runtime.</li>
-<li>Schedule <code>ensure_monthly_partitions(&#39;audit_log&#39;, 3)</code> monthly (R2 scheduler
-work). Until then the DEFAULT partition absorbs overflow, which silently
-recreates the problem migration 000003 had to repair.</li>
+<li><strong>Make the worker tenant-aware.</strong> It currently has no tenant resolution, which
+is why the import engine runs in-request. Notifications need it anyway; doing
+it once unblocks both.</li>
+<li><strong>Schedule <code>ensure_monthly_partitions(&#39;audit_log&#39;, 3)</code> monthly.</strong> Until then
+the DEFAULT partition absorbs overflow, silently recreating the problem
+migration <code>control/000003</code> had to repair. <code>attendance</code> will need the same
+treatment from its first migration.</li>
+<li><strong>Attendance is the first high-volume table</strong> — period-wise it is 8 rows per
+student per day. Partition by month in the migration that creates it, while it
+is empty (see §14: adding a partition after rows land in DEFAULT fails).</li>
+<li>Add a <strong>CI workflow</strong> — build, vet, test, tsc, next build. Still absent.</li>
 </ol>
+<p><strong>Longer-standing gaps carried into R2:</strong></p>
+<ul>
+<li>Provisioning a school does not create an academic session, so a new school&#39;s
+first screen is the session-setup state on <code>/classes</code>. Consider seeding a
+session during provisioning.</li>
+<li>Student and parent logins are not created by admission; the seeder links them
+manually. Auto-provisioning is R2 work, since it is push notifications that
+make parent logins worth having.</li>
+<li>RLS policies are defined in the tenant schema but <strong>not enabled</strong>. Branch
+scoping is currently enforced in the repository layer only. Enabling <code>FORCE ROW LEVEL SECURITY</code> needs a pass with the repositories in place to test against.</li>
+</ul>
 <p><strong>When building R1, follow the established patterns exactly:</strong></p>
 <ul>
 <li>New tenant tables → a new <code>internal/platform/database/sql/tenant/000003_*.up.sql</code></li>
@@ -1468,6 +1581,30 @@ was verified versus what only compiles.</p>
 <td>function defined, never called</td>
 <td><strong>created in 000001, before any rows exist</strong></td>
 <td>Postgres validates a new partition&#39;s range against existing DEFAULT-partition rows and refuses (SQLSTATE 23514) once data has accumulated</td>
+</tr>
+<tr>
+<td>Trusted proxies</td>
+<td>hardcoded RFC1918</td>
+<td><strong><code>TRUSTED_PROXIES</code>, default empty</strong></td>
+<td>The Docker bridge sits inside <code>172.16.0.0/12</code>, so any client on it could forge <code>X-Forwarded-For</code> — bypassing the per-IP login throttle and poisoning the audit log</td>
+</tr>
+<tr>
+<td>Postgres host port</td>
+<td>5432</td>
+<td><strong>55432</strong></td>
+<td>The PostgreSQL Windows installer that ships with pgAdmin 4 auto-starts a service on 5432; host connections reached it instead of the container and failed as &quot;password authentication failed for user erp&quot;</td>
+</tr>
+<tr>
+<td>Admission <code>branch_id</code></td>
+<td>required in the request</td>
+<td><strong>derived from <code>class_id</code></strong></td>
+<td>A class belongs to exactly one branch, so accepting both only created a way for them to disagree</td>
+</tr>
+<tr>
+<td>Import execution</td>
+<td>presigned S3 upload + async worker</td>
+<td><strong>in-request, capped at 5000 rows, error report generated on demand</strong></td>
+<td>No R2 credentials locally and the worker is not tenant-aware. Generating the report from staging is also strictly better: no stale artifacts. Schema and API already support the async form</td>
 </tr>
 </tbody></table>
 
