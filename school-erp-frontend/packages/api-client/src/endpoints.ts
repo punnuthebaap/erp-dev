@@ -2,6 +2,7 @@ import type {
   AdmitRequest,
   ApiErrorBody,
   AssignSubjectRequest,
+  AttendanceSettings,
   Branch,
   ChangePasswordRequest,
   Class,
@@ -9,10 +10,13 @@ import type {
   CreateClassRequest,
   CreateSectionRequest,
   CreateSessionRequest,
+  CreateNoticeRequest,
   CreateStaffRequest,
   CreateSubjectRequest,
   Guardian,
   GuardianRequest,
+  Holiday,
+  HolidayRequest,
   ImportEntity,
   ImportJob,
   ImportOnError,
@@ -22,15 +26,26 @@ import type {
   LoginRequest,
   LoginResponse,
   Lookup,
+  MarkRequest,
+  MarkResult,
   MeResponse,
+  Notice,
+  NoticeStatus,
+  Notification,
   ProvisionSchoolRequest,
   ProvisionSchoolResponse,
+  PublishResult,
   Role,
+  Roster,
   School,
   Section,
+  SectionSummary,
   Session,
   Staff,
+  StaffMarkRequest,
+  StaffRoster,
   Student,
+  StudentAttendance,
   StudentListQuery,
   Subject,
   TokenPair,
@@ -51,11 +66,7 @@ export const auth = (c: ApiClient) => ({
     c.post<LoginResponse>('/api/v1/auth/login', body, { anonymous: true }),
 
   refresh: (refreshToken: string) =>
-    c.post<TokenPair>(
-      '/api/v1/auth/refresh',
-      { refresh_token: refreshToken },
-      { anonymous: true },
-    ),
+    c.post<TokenPair>('/api/v1/auth/refresh', { refresh_token: refreshToken }, { anonymous: true }),
 
   /** Omitting the refresh token logs the user out of every device. */
   logout: (refreshToken?: string) =>
@@ -100,8 +111,14 @@ export const academics = (c: ApiClient) => ({
 });
 
 export const staff = (c: ApiClient) => ({
-  list: (query: { search?: string; status?: string; page?: number; per_page?: number } = {}) =>
-    c.paginated<Staff[]>('/api/v1/staff', { query }),
+  list: (
+    query: {
+      search?: string;
+      status?: string;
+      page?: number;
+      per_page?: number;
+    } = {},
+  ) => c.paginated<Staff[]>('/api/v1/staff', { query }),
   get: (id: UUID) => c.get<Staff>(`/api/v1/staff/${id}`),
   create: (body: CreateStaffRequest) => c.post<Staff>('/api/v1/staff', body),
   update: (id: UUID, body: Partial<CreateStaffRequest> & { status?: string }) =>
@@ -112,7 +129,9 @@ export const staff = (c: ApiClient) => ({
 
 export const students = (c: ApiClient) => ({
   list: (query: StudentListQuery = {}) =>
-    c.paginated<Student[]>('/api/v1/students', { query: query as Record<string, string | number> }),
+    c.paginated<Student[]>('/api/v1/students', {
+      query: query as Record<string, string | number>,
+    }),
   get: (id: UUID) => c.get<Student>(`/api/v1/students/${id}`),
   admit: (body: AdmitRequest) => c.post<Student>('/api/v1/students', body),
   update: (id: UUID, body: Record<string, unknown>) =>
@@ -128,7 +147,9 @@ export const imports = (c: ApiClient) => ({
   listJobs: () => c.get<ImportJob[]>('/api/v1/imports'),
   getJob: (id: UUID) => c.get<ImportJob>(`/api/v1/imports/${id}`),
   listRows: (id: UUID, status?: ImportRowStatus, limit = 100) =>
-    c.get<ImportRow[]>(`/api/v1/imports/${id}/rows`, { query: { status, limit } }),
+    c.get<ImportRow[]>(`/api/v1/imports/${id}/rows`, {
+      query: { status, limit },
+    }),
 
   /**
    * Upload is multipart, so it bypasses the JSON client. It still needs the
@@ -152,9 +173,15 @@ export const imports = (c: ApiClient) => ({
       headers: { Authorization: `Bearer ${token}` },
       body: form,
     });
-    const body = (await res.json()) as { data?: ImportUploadResponse; error?: ApiErrorBody };
+    const body = (await res.json()) as {
+      data?: ImportUploadResponse;
+      error?: ApiErrorBody;
+    };
     if (!res.ok || !body.data) {
-      throw new ApiError(res.status, body.error ?? { code: 'internal_error', message: 'Upload failed' });
+      throw new ApiError(
+        res.status,
+        body.error ?? { code: 'internal_error', message: 'Upload failed' },
+      );
     }
     return body.data;
   },
@@ -166,6 +193,61 @@ export const imports = (c: ApiClient) => ({
   errorCsvUrl: (baseUrl: string, id: UUID) => `${baseUrl}/api/v1/imports/${id}/errors.csv`,
 });
 
+export const attendance = (c: ApiClient) => ({
+  roster: (sectionId: UUID, date?: string, period = 0) =>
+    c.get<Roster>('/api/v1/attendance/roster', {
+      query: { section_id: sectionId, date, period },
+    }),
+  mark: (body: MarkRequest) => c.post<MarkResult>('/api/v1/attendance/mark', body),
+  summary: (sectionId: UUID, from?: string, to?: string) =>
+    c.get<SectionSummary>('/api/v1/attendance/summary', {
+      query: { section_id: sectionId, from, to },
+    }),
+  student: (studentId: UUID, from?: string, to?: string) =>
+    c.get<StudentAttendance>(`/api/v1/attendance/student/${studentId}`, {
+      query: { from, to },
+    }),
+
+  staffRoster: (date?: string) =>
+    c.get<StaffRoster>('/api/v1/attendance/staff', { query: { date } }),
+  markStaff: (body: StaffMarkRequest) =>
+    c.post<{ date: string; marked: number; skipped: number }>(
+      '/api/v1/attendance/staff/mark',
+      body,
+    ),
+});
+
+export const calendar = (c: ApiClient) => ({
+  settings: () => c.get<AttendanceSettings>('/api/v1/calendar/settings'),
+  listHolidays: () => c.get<Holiday[]>('/api/v1/calendar/holidays'),
+  createHoliday: (body: HolidayRequest) => c.post<Holiday>('/api/v1/calendar/holidays', body),
+  deleteHoliday: (id: UUID) => c.delete<void>(`/api/v1/calendar/holidays/${id}`),
+});
+
+export const notices = (c: ApiClient) => ({
+  /** Returns the authoring view to notice.manage holders and the inbox to everyone else. */
+  list: (status?: NoticeStatus) => c.get<Notice[]>('/api/v1/notices', { query: { status } }),
+  get: (id: UUID) => c.get<Notice>(`/api/v1/notices/${id}`),
+  create: (body: CreateNoticeRequest) => c.post<Notice>('/api/v1/notices', body),
+  update: (id: UUID, body: Partial<CreateNoticeRequest>) =>
+    c.patch<Notice>(`/api/v1/notices/${id}`, body),
+  /** Omit publishAt to send now. Irreversible. */
+  publish: (id: UUID, publishAt?: string) =>
+    c.post<PublishResult>(`/api/v1/notices/${id}/publish`, {
+      publish_at: publishAt ?? '',
+    }),
+  markRead: (id: UUID) => c.post<void>(`/api/v1/notices/${id}/read`),
+});
+
+export const notifications = (c: ApiClient) => ({
+  list: (limit = 50) => c.get<Notification[]>('/api/v1/notifications', { query: { limit } }),
+  unreadCount: () => c.get<{ unread: number }>('/api/v1/notifications/unread-count'),
+  markRead: (id: UUID) => c.post<void>(`/api/v1/notifications/${id}/read`),
+  registerDevice: (token: string, platform: 'android' | 'ios' | 'web') =>
+    c.post<void>('/api/v1/devices', { token, platform }),
+  forgetDevice: (token: string) => c.delete<void>(`/api/v1/devices/${encodeURIComponent(token)}`),
+});
+
 export function createApi(c: ApiClient) {
   return {
     auth: auth(c),
@@ -175,6 +257,10 @@ export function createApi(c: ApiClient) {
     staff: staff(c),
     students: students(c),
     imports: imports(c),
+    attendance: attendance(c),
+    calendar: calendar(c),
+    notices: notices(c),
+    notifications: notifications(c),
   };
 }
 

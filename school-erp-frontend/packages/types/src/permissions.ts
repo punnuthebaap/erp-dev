@@ -30,7 +30,22 @@ export type PermissionCode =
   // Import can rewrite an entire roll in one call, so it is separate from
   // student.manage rather than implied by it.
   | 'import.read'
-  | 'import.execute';
+  | 'import.execute'
+  // R2 — attendance, calendar, notices
+  | 'attendance.read'
+  // Marking is a claim about a child being in a room. Teachers hold it at 'own'
+  // scope, which the server resolves to the sections they actually teach.
+  | 'attendance.mark'
+  | 'attendance.report'
+  | 'staff_attendance.read'
+  | 'staff_attendance.mark'
+  | 'calendar.read'
+  | 'calendar.manage'
+  | 'notice.read'
+  | 'notice.manage'
+  // Publishing pushes to every parent's phone and cannot be recalled, so it is
+  // not implied by notice.manage.
+  | 'notice.publish';
 
 /**
  * How much the holder can see:
@@ -42,7 +57,11 @@ export type PermissionScope = 'own' | 'branch' | 'school';
 
 export type PermissionSet = Partial<Record<PermissionCode, PermissionScope>>;
 
-const SCOPE_RANK: Record<PermissionScope, number> = { own: 0, branch: 1, school: 2 };
+const SCOPE_RANK: Record<PermissionScope, number> = {
+  own: 0,
+  branch: 1,
+  school: 2,
+};
 
 /** Does the holder have this permission at all? */
 export function can(perms: PermissionSet, code: PermissionCode): boolean {

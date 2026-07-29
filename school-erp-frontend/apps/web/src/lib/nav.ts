@@ -13,22 +13,76 @@ export interface NavItem {
   label: string;
   /** Undefined = visible to any authenticated user. */
   permission?: PermissionCode;
-  section: 'Overview' | 'Academics' | 'School' | 'Platform';
+  section: 'Overview' | 'Daily' | 'Academics' | 'School' | 'Platform';
   platformOnly?: boolean;
 }
 
 export const NAV: readonly NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', section: 'Overview' },
 
-  { href: '/students', label: 'Students', permission: 'student.read', section: 'Academics' },
-  { href: '/classes', label: 'Classes', permission: 'academics.read', section: 'Academics' },
-  { href: '/staff', label: 'Staff', permission: 'staff.read', section: 'Academics' },
+  // R2. Daily sits above Academics because section order follows this array, and
+  // attendance is the screen a teacher opens every morning — everything below it
+  // is occasional by comparison.
+  {
+    href: '/attendance',
+    label: 'Attendance',
+    permission: 'attendance.read',
+    section: 'Daily',
+  },
+  {
+    href: '/attendance/report',
+    label: 'Attendance report',
+    permission: 'attendance.read',
+    section: 'Daily',
+  },
+  {
+    href: '/notices',
+    label: 'Notices',
+    permission: 'notice.read',
+    section: 'Daily',
+  },
 
-  { href: '/imports', label: 'Import data', permission: 'import.read', section: 'School' },
-  { href: '/branches', label: 'Branches', permission: 'tenant.read', section: 'School' },
-  { href: '/roles', label: 'Roles & Permissions', permission: 'role.read', section: 'School' },
+  {
+    href: '/students',
+    label: 'Students',
+    permission: 'student.read',
+    section: 'Academics',
+  },
+  {
+    href: '/classes',
+    label: 'Classes',
+    permission: 'academics.read',
+    section: 'Academics',
+  },
+  {
+    href: '/staff',
+    label: 'Staff',
+    permission: 'staff.read',
+    section: 'Academics',
+  },
 
-  { href: '/schools', label: 'Schools', section: 'Platform', platformOnly: true },
+  {
+    href: '/calendar',
+    label: 'Calendar',
+    permission: 'calendar.read',
+    section: 'School',
+  },
+  {
+    href: '/imports',
+    label: 'Import data',
+    permission: 'import.read',
+    section: 'School',
+  },
+  {
+    href: '/branches',
+    label: 'Branches',
+    permission: 'tenant.read',
+    section: 'School',
+  },
+
+  // /roles and /schools were listed here from R0 but the pages were never built,
+  // so anyone holding role.read got a 404 from the sidebar. Re-add each line in
+  // the same commit as its page — a nav entry is not a placeholder.
 ];
 
 export function visibleNav(

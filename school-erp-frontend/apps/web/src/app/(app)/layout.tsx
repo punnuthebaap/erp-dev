@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { NotificationBell } from '@/components/notification-bell';
 import { Button } from '@/components/ui';
 import { visibleNav } from '@/lib/nav';
 import { useSession } from '@/lib/session';
@@ -70,7 +71,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </Button>
       </aside>
 
-      <main className="p-6 md:p-8">{children}</main>
+      <div className="flex min-w-0 flex-col">
+        <header className="flex items-center justify-end gap-3 border-b border-[var(--border)] px-6 py-3 md:px-8">
+          <NotificationBell />
+        </header>
+        <main className="p-6 md:p-8">{children}</main>
+      </div>
     </div>
   );
 }
