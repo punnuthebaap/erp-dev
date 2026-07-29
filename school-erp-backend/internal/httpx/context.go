@@ -11,6 +11,11 @@ const (
 	CtxActor     = "actor"
 	CtxTenant    = "tenant"
 	CtxTx        = "tx"
+	// CtxAfterCommit holds a func() the tenant middleware runs once the request
+	// transaction has committed. Enqueuing a background job is the motivating
+	// case: a job that starts before the commit can read rows that are about to
+	// be rolled back, or none at all.
+	CtxAfterCommit = "after_commit"
 )
 
 // Actor is the authenticated caller, assembled once by the auth middleware and

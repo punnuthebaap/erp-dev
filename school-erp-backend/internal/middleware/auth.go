@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -19,6 +20,7 @@ type Auth struct {
 	Cache   *cache.Client
 	Tenants *database.TenantResolver
 	RBAC    *rbac.Service
+	Log     *slog.Logger
 }
 
 // RequireAuth verifies the access token and checks the denylist. It does not
@@ -146,6 +148,25 @@ func (a *Auth) TenantTx() gin.HandlerFunc {
 				return
 			}
 			committed = true
+
+			// Side effects that must not happen for a rolled-back request:
+			// enqueuing a notification fan-out, invalidating a cache, calling a
+			// gateway. Panics are contained — the response is already written and
+			// the data is already durable, so a failed side effect must not turn
+			// a successful request into a 500.
+			if v, ok := c.Get(httpx.CtxAfterCommit); ok {
+				if fn, ok := v.(func()); ok {
+					func() {
+						defer func() {
+							if r := recover(); r != nil {
+								a.Log.Error("after-commit hook panicked", "panic", r,
+									"path", c.Request.URL.Path)
+							}
+						}()
+						fn()
+					}()
+				}
+			}
 		}
 	}
 }

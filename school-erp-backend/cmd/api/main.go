@@ -9,12 +9,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/hibiken/asynq"
+	goredis "github.com/redis/go-redis/v9"
+
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/middleware"
 	"github.com/school-erp/backend/internal/modules/academics"
 	"github.com/school-erp/backend/internal/modules/attendance"
 	"github.com/school-erp/backend/internal/modules/auth"
 	"github.com/school-erp/backend/internal/modules/imports"
+	"github.com/school-erp/backend/internal/modules/notice"
 	"github.com/school-erp/backend/internal/modules/rbac"
 	"github.com/school-erp/backend/internal/modules/session"
 	"github.com/school-erp/backend/internal/modules/staff"
@@ -22,7 +27,9 @@ import (
 	"github.com/school-erp/backend/internal/modules/tenant"
 	"github.com/school-erp/backend/internal/platform/cache"
 	"github.com/school-erp/backend/internal/platform/database"
+	"github.com/school-erp/backend/internal/platform/worker"
 	"github.com/school-erp/backend/internal/router"
+	"github.com/school-erp/backend/internal/tasks"
 	"github.com/school-erp/backend/pkg/jwtx"
 	"github.com/school-erp/backend/pkg/logger"
 )
@@ -84,11 +91,21 @@ func main() {
 	// R2.
 	attendanceSvc := attendance.NewService(attendance.NewRepository())
 
+	redisOpt, err := goredis.ParseURL(cfg.Redis.URL)
+	if err != nil {
+		log.Error("bad REDIS_URL", "error", err)
+		os.Exit(1)
+	}
+	jobs := worker.NewClient(redisOpt.Addr, redisOpt.Password, redisOpt.DB)
+	defer jobs.Close()
+
+	noticeSvc := notice.NewService(notice.NewRepository(), noticeQueue{jobs})
+
 	engine := router.New(router.Deps{
 		Cfg: cfg,
 		Log: log,
 		Auth: &middleware.Auth{
-			JWT: jwtMgr, Cache: redis, Tenants: resolver, RBAC: rbacSvc,
+			JWT: jwtMgr, Cache: redis, Tenants: resolver, RBAC: rbacSvc, Log: log,
 		},
 		Auditor:           auditor,
 		AuthHandler:       auth.NewHandler(authSvc, redis),
@@ -99,6 +116,7 @@ func main() {
 		StudentHandler:    student.NewHandler(studentSvc),
 		ImportsHandler:    imports.NewHandler(importsSvc),
 		AttendanceHandler: attendance.NewHandler(attendanceSvc),
+		NoticeHandler:     notice.NewHandler(noticeSvc),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
@@ -131,4 +149,17 @@ func main() {
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("graceful shutdown failed", "error", err)
 	}
+}
+
+// noticeQueue adapts the generic job client to the narrow interface the notice
+// module declares. The module never imports asynq or the worker package, so its
+// dependency arrow points inward and it stays testable with a stub.
+type noticeQueue struct{ jobs *worker.Client }
+
+func (q noticeQueue) DispatchNotifications(ctx context.Context, tenantID uuid.UUID) error {
+	// Unique for a minute: a school publishing three notices in quick succession
+	// needs one dispatcher run, not three racing over the same outbox rows.
+	_, err := q.jobs.Enqueue(ctx, tenantID, tasks.TypeNotifySend, nil,
+		asynq.Queue(worker.QueueDefault), asynq.Unique(time.Minute))
+	return err
 }

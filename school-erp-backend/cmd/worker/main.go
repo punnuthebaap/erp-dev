@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -15,7 +16,9 @@ import (
 
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/modules/attendance"
+	"github.com/school-erp/backend/internal/modules/notice"
 	"github.com/school-erp/backend/internal/platform/database"
+	"github.com/school-erp/backend/internal/platform/notify"
 	"github.com/school-erp/backend/internal/platform/worker"
 	"github.com/school-erp/backend/internal/tasks"
 	"github.com/school-erp/backend/pkg/logger"
@@ -73,6 +76,8 @@ func main() {
 	})
 
 	attendanceRepo := attendance.NewRepository()
+	noticeRepo := notice.NewRepository()
+	dispatcher := notice.NewDispatcher(noticeRepo, buildProviders(cfg, log), 100)
 
 	mux := asynq.NewServeMux()
 
@@ -104,9 +109,63 @@ func main() {
 			if err != nil {
 				return err
 			}
-			tc.Log.Info("absence alerts resolved", "date", p.Date, "recipients", len(contacts))
+
+			queued := 0
+			for _, ct := range contacts {
+				sid := ct.StudentID
+				body := fmt.Sprintf(
+					"%s (%s) was marked absent today, %s. Please contact the school office if this is unexpected.",
+					ct.StudentName, ct.ClassSection, p.Date)
+
+				// dedupe_key is (student, date), not (notification, attempt). A
+				// teacher correcting the register, a retried job and a cron that
+				// fires twice all collapse to one message to one parent.
+				ok, err := noticeRepo.EnqueueOne(ctx, tc.Tx, p.BranchID, &sid, ct.Phone,
+					"attendance.absent", "Absence alert", body,
+					"absent:"+sid.String()+":"+p.Date,
+					[]string{notify.ChannelWhatsApp, notify.ChannelSMS, notify.ChannelPush, notify.ChannelInApp})
+				if err != nil {
+					return err
+				}
+				if ok {
+					queued++
+				}
+			}
+			tc.Log.Info("absence alerts queued",
+				"date", p.Date, "absent", len(contacts), "queued", queued,
+				"already_sent", len(contacts)-queued)
 			return nil
 		}))
+
+	// The outbox drain. Enqueued by the api after a publish commits, and by the
+	// scheduler as a safety net for anything a crash left pending.
+	mux.Handle(tasks.TypeNotifySend, rt.Tenant(tasks.TypeNotifySend,
+		func(ctx context.Context, tc worker.Ctx, _ json.RawMessage) error {
+			published, err := dispatcher.PublishDue(ctx, tc.Tx)
+			if err != nil {
+				return err
+			}
+			st, err := dispatcher.Run(ctx, tc.Tx)
+			if err != nil {
+				return err
+			}
+			if published > 0 || st.Claimed > 0 {
+				tc.Log.Info("outbox drained", "scheduled_published", published,
+					"claimed", st.Claimed, "sent", st.Sent, "skipped", st.Skipped, "retrying", st.Failed)
+			}
+			return nil
+		}))
+
+	mux.HandleFunc(tasks.TypeNotifyTick, func(ctx context.Context, _ *asynq.Task) error {
+		return rt.FanOut(ctx, tasks.TypeNotifyTick,
+			func(ctx context.Context, tc worker.Ctx, _ json.RawMessage) error {
+				if _, err := dispatcher.PublishDue(ctx, tc.Tx); err != nil {
+					return err
+				}
+				_, err := dispatcher.Run(ctx, tc.Tx)
+				return err
+			})
+	})
 
 	// The scheduler enqueues on a cron. Running it inside the worker is fine at
 	// one replica; at more than one, exactly one process must own it or every
@@ -122,6 +181,15 @@ func main() {
 		asynq.NewTask(tasks.TypePartitionsEnsure, nil),
 		asynq.Queue(worker.QueueLow)); err != nil {
 		log.Error("cannot schedule partition maintenance", "error", err)
+		os.Exit(1)
+	}
+	// Every five minutes. Fine-grained enough that a scheduled notice lands close
+	// to its time, coarse enough that an idle school costs one empty SELECT
+	// against a partial index.
+	if _, err := scheduler.Register("*/5 * * * *",
+		asynq.NewTask(tasks.TypeNotifyTick, nil),
+		asynq.Queue(worker.QueueLow)); err != nil {
+		log.Error("cannot schedule the notification tick", "error", err)
 		os.Exit(1)
 	}
 
@@ -154,3 +222,58 @@ func (a asynqLogger) Info(args ...any)  { a.l.Info(fmt.Sprint(args...)) }
 func (a asynqLogger) Warn(args ...any)  { a.l.Warn(fmt.Sprint(args...)) }
 func (a asynqLogger) Error(args ...any) { a.l.Error(fmt.Sprint(args...)) }
 func (a asynqLogger) Fatal(args ...any) { a.l.Error(fmt.Sprint(args...)); os.Exit(1) }
+
+// buildProviders decides which channels this deployment can actually use.
+//
+// in_app is always real — it is a row in a table we already own. The paid
+// channels are registered either as a Log provider (Stage D demo: a school can
+// watch the WhatsApp path work end to end without an account) or as Unconfigured
+// (production without credentials: the channel declines explicitly and the
+// message falls through to the next one).
+//
+// Registering an Unconfigured provider rather than leaving the channel out is
+// deliberate. A missing provider is reported as "no provider" in last_error,
+// which reads like a deployment bug; "channel not configured" reads like what it
+// is — a plan the school has not bought.
+func buildProviders(cfg *config.Config, log *slog.Logger) *notify.Registry {
+	providers := []notify.Provider{notify.InApp{}}
+
+	// Comma-separated, e.g. NOTIFY_LOG_CHANNELS=whatsapp,sms,push. Defaults to
+	// every paid channel outside production and to none inside it: a real school
+	// must never have its fee reminders "delivered" to a log line.
+	logged := strings.Split(envOr("NOTIFY_LOG_CHANNELS", defaultLoggedChannels(cfg)), ",")
+	loggedSet := map[string]bool{}
+	for _, ch := range logged {
+		if ch = strings.TrimSpace(ch); ch != "" {
+			loggedSet[ch] = true
+		}
+	}
+
+	for _, ch := range []string{
+		notify.ChannelWhatsApp, notify.ChannelSMS, notify.ChannelPush, notify.ChannelEmail,
+	} {
+		if loggedSet[ch] {
+			providers = append(providers, notify.NewLog(ch, log))
+			continue
+		}
+		providers = append(providers, notify.NewUnconfigured(ch))
+	}
+
+	log.Info("notification channels ready",
+		"real", "in_app", "logged", strings.Join(logged, ","))
+	return notify.NewRegistry(log, providers...)
+}
+
+func defaultLoggedChannels(cfg *config.Config) string {
+	if cfg.App.IsProd() {
+		return ""
+	}
+	return "whatsapp,sms,push,email"
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

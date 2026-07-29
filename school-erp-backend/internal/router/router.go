@@ -14,6 +14,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/attendance"
 	"github.com/school-erp/backend/internal/modules/auth"
 	"github.com/school-erp/backend/internal/modules/imports"
+	"github.com/school-erp/backend/internal/modules/notice"
 	"github.com/school-erp/backend/internal/modules/session"
 	"github.com/school-erp/backend/internal/modules/staff"
 	"github.com/school-erp/backend/internal/modules/student"
@@ -34,6 +35,7 @@ type Deps struct {
 	StudentHandler    *student.Handler
 	ImportsHandler    *imports.Handler
 	AttendanceHandler *attendance.Handler
+	NoticeHandler     *notice.Handler
 
 	Health func() error
 }
@@ -104,6 +106,7 @@ func New(d Deps) *gin.Engine {
 
 	// R2.
 	d.AttendanceHandler.Routes(tenantScoped)
+	d.NoticeHandler.Routes(tenantScoped)
 
 	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, httpx.ErrNotFound) })
 	return r

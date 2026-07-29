@@ -15,7 +15,14 @@ const (
 
 	// Notices and notifications land here in the next R2 slice.
 	TypeNoticePublish = "notice:publish"
-	TypeNotifySend    = "notify:send"
+	// TypeNotifySend drains one school's outbox. Enqueued by the api right after
+	// a publish commits, so a notice goes out in seconds rather than waiting for
+	// the tick.
+	TypeNotifySend = "notify:send"
+	// TypeNotifyTick does the same across every school on a schedule. It is the
+	// safety net: scheduled notices whose time has come, and anything a crashed
+	// worker left pending, both need a trigger that no request will ever send.
+	TypeNotifyTick = "notify:tick"
 )
 
 // AbsenceAlertsPayload asks the worker to notify guardians of every student

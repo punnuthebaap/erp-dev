@@ -142,6 +142,7 @@ func main() {
 	}
 
 	linkTeacher(ctx, pool, log, schema)
+	linkFamily(ctx, pool, log, schema)
 
 	fmt.Printf("\n  %d demo logins ready. Development only — never seed a real school.\n\n", len(demoUsers))
 }
@@ -194,4 +195,67 @@ func linkTeacher(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, sche
 	}
 	fmt.Printf("  teacher login linked to a staff record and moved to its branch,\n" +
 		"  so attendance 'own' scope resolves to the sections they actually teach.\n\n")
+}
+
+// linkFamily points the demo student and parent logins at a real student and one
+// of their guardians.
+//
+// Same gap as linkTeacher, different blast radius: without it the parent login
+// has no children, so the in-app inbox is empty, the attendance 'own' scope
+// resolves to nothing, and every parent-facing screen looks broken rather than
+// unprovisioned. Absence alerts still reach the guardian's phone — those key on
+// guardians.phone, not on a login — which is exactly the confusing half-working
+// state worth removing from the demo.
+func linkFamily(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, schema string) {
+	q := pgx.Identifier{schema}.Sanitize()
+
+	// A student with a guardian and a current enrolment: anything less and the
+	// parent app has nothing to show.
+	var studentID, branchID uuid.UUID
+	err := pool.QueryRow(ctx, fmt.Sprintf(`
+		SELECT s.id, s.branch_id
+		  FROM %s.students s
+		  JOIN %s.guardians g ON g.student_id = s.id
+		  JOIN %s.student_enrollments en ON en.student_id = s.id
+		  JOIN %s.academic_sessions ses ON ses.id = en.session_id AND ses.is_active
+		 WHERE s.status = 'active'
+		 ORDER BY s.admission_no
+		 LIMIT 1`, q, q, q, q)).Scan(&studentID, &branchID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		fmt.Printf("  no enrolled student with a guardian yet — student and parent logins stay unlinked.\n\n")
+		return
+	}
+	if err != nil {
+		log.Error("find a student to link", "error", err)
+		return
+	}
+
+	for _, l := range []struct{ role, table, column string }{
+		{"student", "students", "id"},
+		{"parent", "guardians", "student_id"},
+	} {
+		var userID uuid.UUID
+		if err := pool.QueryRow(ctx, `
+			UPDATE control.users SET branch_id = $2, updated_at = now()
+			 WHERE role_key = $3
+			   AND tenant_id = (SELECT id FROM control.tenants WHERE schema_name = $1)
+			RETURNING id`, schema, branchID, l.role).Scan(&userID); err != nil {
+			log.Error("point the demo login at the student's branch", "role", l.role, "error", err)
+			continue
+		}
+
+		// For the parent this updates only the primary guardian: a login that
+		// mapped to both parents would make guardians.user_id ambiguous, and the
+		// 'own' scope query would return the child twice.
+		where := "id = $2"
+		if l.role == "parent" {
+			where = "student_id = $2 AND is_primary"
+		}
+		if _, err := pool.Exec(ctx, fmt.Sprintf(
+			`UPDATE %s.%s SET user_id = $1 WHERE %s`, q, l.table, where), userID, studentID); err != nil {
+			log.Error("link demo login", "role", l.role, "error", err)
+		}
+	}
+	fmt.Printf("  student and parent logins linked to an enrolled student, so 'own' scope\n" +
+		"  and the in-app inbox resolve.\n\n")
 }
