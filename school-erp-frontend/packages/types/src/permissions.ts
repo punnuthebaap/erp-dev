@@ -4,6 +4,7 @@
  * UI cannot gate on it, which is how "everyone sees the fees tab" bugs happen.
  */
 export type PermissionCode =
+  // R0 — platform
   | 'tenant.read'
   | 'tenant.manage'
   | 'user.read'
@@ -12,7 +13,24 @@ export type PermissionCode =
   | 'role.manage'
   | 'settings.read'
   | 'settings.manage'
-  | 'audit.read';
+  | 'audit.read'
+  // R1 — academic core
+  | 'session.read'
+  | 'session.manage'
+  | 'academics.read'
+  | 'academics.manage'
+  | 'academics.promote'
+  | 'student.read'
+  | 'student.manage'
+  | 'student.delete'
+  | 'staff.read'
+  | 'staff.manage'
+  | 'guardian.read'
+  | 'guardian.manage'
+  // Import can rewrite an entire roll in one call, so it is separate from
+  // student.manage rather than implied by it.
+  | 'import.read'
+  | 'import.execute';
 
 /**
  * How much the holder can see:
