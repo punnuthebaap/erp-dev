@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push to the same branch cancels the first — the only result anyone
+# acts on is the newest one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: school-erp-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # Read from go.mod so the toolchain is bumped in exactly one place.
+          go-version-file: school-erp-backend/go.mod
+          cache-dependency-path: school-erp-backend/go.sum
+
+      - name: Download modules
+        run: go mod download
+
+      - name: Verify go.mod is tidy
+        # Catches a dependency added to an import but never to go.mod, which
+        # builds locally (module cache is warm) and fails on a clean checkout.
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+  frontend:
+    name: frontend (node)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: school-erp-frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: school-erp-frontend/package-lock.json
+
+      # `npm ci` and not `npm install`: it installs the lockfile exactly and
+      # fails if package.json and the lockfile have drifted apart.
+      - name: Install
+        run: npm ci
+
+      - name: Formatting
+        run: npm run format:check
+
+      - name: Typecheck
+        # Covers all four workspaces — types, api-client, web and mobile.
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build

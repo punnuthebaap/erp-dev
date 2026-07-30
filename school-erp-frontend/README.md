@@ -31,10 +31,10 @@ environment. Switching later is a `pnpm-workspace.yaml` and one CI line.
 
 ## Auth, and why it differs per platform
 
-| | Access token | Refresh token | Refresh path |
-|---|---|---|---|
-| **web** | React memory | httpOnly `erp_rt` cookie | Next BFF route → Go |
-| **mobile** | memory + keychain | OS keychain (`expo-secure-store`) | direct to Go |
+|            | Access token      | Refresh token                     | Refresh path        |
+| ---------- | ----------------- | --------------------------------- | ------------------- |
+| **web**    | React memory      | httpOnly `erp_rt` cookie          | Next BFF route → Go |
+| **mobile** | memory + keychain | OS keychain (`expo-secure-store`) | direct to Go        |
 
 Web never lets JavaScript read the refresh token, so an XSS bug cannot steal a
 30-day session. Mobile has no httpOnly equivalent, so the keychain is the

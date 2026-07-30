@@ -34,7 +34,5 @@ for (const [from, to] of files) {
 }
 
 console.log(
-  created > 0
-    ? '\nenv files ready. next: npm run web'
-    : '\nnothing to do. next: npm run web',
+  created > 0 ? '\nenv files ready. next: npm run web' : '\nnothing to do. next: npm run web',
 );
