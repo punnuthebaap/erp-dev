@@ -5,14 +5,21 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly fields: Record<string, string>;
   readonly traceId?: string;
+  /**
+   * The envelope's `data` for errors that carry a machine-readable payload
+   * rather than just a message — `school_code_required` returns the list of
+   * schools to choose between. Undefined for the ordinary case.
+   */
+  readonly data?: unknown;
 
-  constructor(status: number, body: ApiErrorBody) {
+  constructor(status: number, body: ApiErrorBody, data?: unknown) {
     super(body.message);
     this.name = 'ApiError';
     this.status = status;
     this.code = body.code;
     this.fields = body.fields ?? {};
     this.traceId = body.trace_id;
+    this.data = data;
   }
 
   /**

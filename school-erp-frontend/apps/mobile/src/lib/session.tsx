@@ -1,8 +1,24 @@
 import { useRouter } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { MeResponse, PermissionCode, PermissionSet, User } from '@erp/types';
+import type { MeResponse, PermissionCode, PermissionSet, SchoolChoice, User } from '@erp/types';
 import { can } from '@erp/types';
+import { ApiError } from '@erp/api-client';
 import { api, setAuthFailureHandler, tokens } from './api';
+
+/**
+ * Thrown when the identifier exists at more than one school. This matters more
+ * on mobile than on web: the ambiguous user is a parent with children at two
+ * schools, and the parent app is where they live.
+ */
+export class SchoolChoiceRequiredError extends Error {
+  readonly schools: SchoolChoice[];
+
+  constructor(message: string, schools: SchoolChoice[]) {
+    super(message);
+    this.name = 'SchoolChoiceRequiredError';
+    this.schools = schools;
+  }
+}
 
 interface SessionValue {
   user: User | null;
@@ -10,7 +26,7 @@ interface SessionValue {
   permissions: PermissionSet;
   status: 'loading' | 'authenticated' | 'anonymous';
   can: (code: PermissionCode) => boolean;
-  login: (identifier: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, schoolCode?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -65,8 +81,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [clear]);
 
-  const login = useCallback(async (identifier: string, password: string) => {
-    const res = await api.auth.login({ identifier, password });
+  const login = useCallback(async (identifier: string, password: string, schoolCode?: string) => {
+    const res = await api.auth
+      .login(
+        schoolCode ? { identifier, password, school_code: schoolCode } : { identifier, password },
+      )
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.code === 'school_code_required') {
+          const schools = (err.data as { schools?: SchoolChoice[] } | undefined)?.schools ?? [];
+          throw new SchoolChoiceRequiredError(err.message, schools);
+        }
+        throw err;
+      });
     await tokens.setTokens(res.access_token, res.refresh_token);
     setUser(res.user);
 

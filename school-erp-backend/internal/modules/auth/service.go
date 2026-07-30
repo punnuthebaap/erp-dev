@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,29 +42,77 @@ type ClientInfo struct {
 	IP        string
 }
 
-func (s *Service) Login(ctx context.Context, req LoginRequest, ci ClientInfo) (*LoginResponse, error) {
-	user, err := s.repo.FindByIdentifier(ctx, req.Identifier)
+// candidates narrows the accounts a login attempt could be for. With no school
+// code that is every account sharing the identifier; with one it is the accounts
+// at that school alone.
+//
+// An unknown or suspended code returns no candidates rather than its own error.
+// Distinguishing "no such school" from "wrong password" would turn the login
+// endpoint into a directory of every school on the platform.
+func (s *Service) candidates(ctx context.Context, req LoginRequest) ([]*User, error) {
+	code := strings.TrimSpace(req.SchoolCode)
+	if code == "" {
+		return s.repo.FindCandidates(ctx, req.Identifier)
+	}
+	if strings.EqualFold(code, PlatformCode) {
+		return s.repo.FindCandidatesInTenant(ctx, req.Identifier, nil)
+	}
+
+	tenantID, err := s.repo.TenantIDBySlug(ctx, strings.ToLower(code))
 	if errors.Is(err, ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.FindCandidatesInTenant(ctx, req.Identifier, &tenantID)
+}
+
+func (s *Service) Login(ctx context.Context, req LoginRequest, ci ClientInfo) (*LoginResponse, error) {
+	candidates, err := s.candidates(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if len(candidates) == 0 {
 		// Run a dummy verify so a missing user and a wrong password take the same
 		// time — otherwise the endpoint is a user-enumeration oracle.
 		_ = password.Verify(req.Password, dummyHash)
 		return nil, errBadCredentials
 	}
-	if err != nil {
-		return nil, err
+
+	sel := selectLogin(candidates, func(u *User) bool {
+		return password.Verify(req.Password, u.PasswordHash) == nil
+	}, time.Now())
+
+	if sel.Err != nil {
+		// Record the miss against every account the password was actually checked
+		// against — they are the same person, so one wrong password is one wrong
+		// attempt at each door it was tried on.
+		for _, u := range sel.Tried {
+			_ = s.repo.RecordFailedLogin(ctx, u.ID, s.cfg.Sec.LoginMaxAttempts, s.cfg.Sec.LoginLockout)
+		}
+		if errors.Is(sel.Err, errNoMatch) {
+			return nil, errBadCredentials
+		}
+		return nil, sel.Err
 	}
 
-	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
-		return nil, errLocked
-	}
-	if user.Status != "active" {
-		return nil, errSuspended
+	// The same password at two schools. Only now — after it has been proved — is
+	// it safe to tell the caller which schools this identifier exists at.
+	if len(sel.Matched) > 1 {
+		choices, cerr := s.repo.SchoolChoicesFor(ctx, sel.Matched)
+		if cerr != nil {
+			return nil, cerr
+		}
+		return nil, &httpx.APIError{
+			Status:  http.StatusConflict,
+			Code:    "school_code_required",
+			Message: "This account exists at more than one school. Choose which one to sign in to.",
+			Data:    map[string]any{"schools": choices},
+		}
 	}
 
-	if err := password.Verify(req.Password, user.PasswordHash); err != nil {
-		_ = s.repo.RecordFailedLogin(ctx, user.ID, s.cfg.Sec.LoginMaxAttempts, s.cfg.Sec.LoginLockout)
-		return nil, errBadCredentials
-	}
+	user := sel.Matched[0]
 
 	// A suspended school must not be able to log in even with valid credentials.
 	if user.TenantID != nil {

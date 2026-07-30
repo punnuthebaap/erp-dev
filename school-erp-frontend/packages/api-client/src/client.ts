@@ -234,6 +234,7 @@ export class ApiClient {
       throw new ApiError(
         res.status,
         env.error ?? { code: 'internal_error', message: 'Request failed' },
+        env.data,
       );
     }
     return env;

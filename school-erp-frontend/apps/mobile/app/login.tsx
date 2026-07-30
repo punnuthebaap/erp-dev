@@ -10,7 +10,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useSession } from '@/lib/session';
+import type { SchoolChoice } from '@erp/types';
+import { SchoolChoiceRequiredError, useSession } from '@/lib/session';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -20,23 +21,34 @@ export default function LoginScreen() {
   const [pass, setPass] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Only set once the server says the identifier is ambiguous — a parent with
+  // children at two schools. Everyone else never sees a school field.
+  const [schools, setSchools] = useState<SchoolChoice[] | null>(null);
 
   useEffect(() => {
     if (status === 'authenticated') router.replace('/(tabs)');
   }, [status, router]);
 
-  async function onSubmit() {
+  async function attempt(schoolCode?: string) {
     setError(null);
     setBusy(true);
     try {
-      await login(identifier.trim(), pass);
+      await login(identifier.trim(), pass, schoolCode);
       router.replace('/(tabs)');
     } catch (e) {
+      if (e instanceof SchoolChoiceRequiredError) {
+        setSchools(e.schools);
+        setError(e.message);
+        return;
+      }
+      setSchools(null);
       setError(e instanceof Error ? e.message : 'Sign in failed');
     } finally {
       setBusy(false);
     }
   }
+
+  const onSubmit = () => attempt();
 
   return (
     <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -63,6 +75,22 @@ export default function LoginScreen() {
         />
 
         {error && <Text style={s.error}>{error}</Text>}
+
+        {schools && schools.length > 0 && (
+          <View style={s.choices}>
+            <Text style={s.choicesLabel}>Choose your school</Text>
+            {schools.map((school) => (
+              <Pressable
+                key={school.code}
+                style={s.choice}
+                onPress={() => attempt(school.code)}
+                disabled={busy}
+              >
+                <Text style={s.choiceText}>{school.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
 
         <Pressable style={s.button} onPress={onSubmit} disabled={busy}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>Sign in</Text>}
@@ -93,4 +121,14 @@ const s = StyleSheet.create({
   },
   buttonText: { color: '#fff', fontWeight: '600' },
   error: { color: '#dc2626', fontSize: 13 },
+  choices: { gap: 8, marginTop: 4 },
+  choicesLabel: { fontSize: 13, fontWeight: '600' },
+  choice: {
+    borderWidth: 1,
+    borderColor: '#1d4ed8',
+    borderRadius: 10,
+    padding: 12,
+    alignItems: 'center',
+  },
+  choiceText: { color: '#1d4ed8', fontWeight: '600' },
 });

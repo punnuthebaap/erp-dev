@@ -37,12 +37,83 @@ func scanUser(row pgx.Row) (*User, error) {
 	return &u, nil
 }
 
-// FindByIdentifier accepts either an email or a phone number.
-func (r *Repository) FindByIdentifier(ctx context.Context, identifier string) (*User, error) {
-	return scanUser(r.pool.QueryRow(ctx,
+func scanUsers(rows pgx.Rows) ([]*User, error) {
+	defer rows.Close()
+	var out []*User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// FindCandidates returns every account matching an email or phone number.
+//
+// It returns a slice rather than one row because identifiers are unique per
+// school, not globally: the same phone can be a parent at two schools. Which of
+// them is logging in is decided by the password, and if that is still ambiguous,
+// by the school code — neither of which the repository knows about.
+//
+// Platform admins (tenant_id IS NULL) are included; they are just another
+// candidate whose school code happens to be the reserved PlatformCode.
+func (r *Repository) FindCandidates(ctx context.Context, identifier string) ([]*User, error) {
+	rows, err := r.pool.Query(ctx,
 		`SELECT `+userCols+` FROM control.users
 		  WHERE status <> 'deleted' AND (email = $1::citext OR phone = $1)
-		  LIMIT 1`, identifier))
+		  ORDER BY created_at`, identifier)
+	if err != nil {
+		return nil, err
+	}
+	return scanUsers(rows)
+}
+
+// FindCandidatesInTenant is FindCandidates anchored to one school. A NULL
+// tenantID selects platform admins, which is what PlatformCode resolves to.
+func (r *Repository) FindCandidatesInTenant(ctx context.Context, identifier string, tenantID *uuid.UUID) ([]*User, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+userCols+` FROM control.users
+		  WHERE status <> 'deleted' AND (email = $1::citext OR phone = $1)
+		    AND tenant_id IS NOT DISTINCT FROM $2
+		  ORDER BY created_at`, identifier, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return scanUsers(rows)
+}
+
+// TenantIDBySlug resolves a school code. Suspended and deleted schools are
+// excluded here rather than after the password check, so a code for a school
+// that cannot be logged into behaves exactly like a code that does not exist.
+func (r *Repository) TenantIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.pool.QueryRow(ctx,
+		`SELECT id FROM control.tenants WHERE slug = $1 AND status = 'active'`, slug).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNoRows
+	}
+	return id, err
+}
+
+// SchoolChoicesFor builds the disambiguation list for school_code_required.
+// Users with no tenant are the platform console, which has a name but no slug.
+func (r *Repository) SchoolChoicesFor(ctx context.Context, users []*User) ([]SchoolChoice, error) {
+	out := make([]SchoolChoice, 0, len(users))
+	for _, u := range users {
+		if u.TenantID == nil {
+			out = append(out, SchoolChoice{Code: PlatformCode, Name: "Platform console"})
+			continue
+		}
+		var code, name string
+		if err := r.pool.QueryRow(ctx,
+			`SELECT slug, name FROM control.tenants WHERE id = $1`, *u.TenantID).Scan(&code, &name); err != nil {
+			return nil, err
+		}
+		out = append(out, SchoolChoice{Code: code, Name: name})
+	}
+	return out, nil
 }
 
 func (r *Repository) FindByID(ctx context.Context, id uuid.UUID) (*User, error) {

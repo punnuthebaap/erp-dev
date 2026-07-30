@@ -42,6 +42,22 @@ export interface LoginRequest {
   /** Email or phone — Indian staff and parents overwhelmingly use phone. */
   identifier: string;
   password: string;
+  /**
+   * The school's slug. Optional, and deliberately not on the sign-in form.
+   *
+   * Identifiers are unique per school rather than globally, so one phone number
+   * can belong to a parent at two schools. Almost nobody is in that position, so
+   * the server resolves the school from the password alone and only answers
+   * `school_code_required` when it genuinely cannot. The form asks which school
+   * at that point and resends with this set.
+   */
+  school_code?: string;
+}
+
+/** One option in a `school_code_required` response. */
+export interface SchoolChoice {
+  code: string;
+  name: string;
 }
 
 export interface LoginResponse extends TokenPair {

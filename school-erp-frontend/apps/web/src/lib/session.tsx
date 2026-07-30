@@ -2,9 +2,32 @@
 
 import { useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { LoginResponse, MeResponse, PermissionCode, PermissionSet, User } from '@erp/types';
+import type {
+  LoginResponse,
+  MeResponse,
+  PermissionCode,
+  PermissionSet,
+  SchoolChoice,
+  User,
+} from '@erp/types';
 import { can, canAtScope } from '@erp/types';
 import { api, getAccessToken, setAccessToken, setAuthFailureHandler } from './api';
+
+/**
+ * Thrown when the identifier exists at more than one school. It is a distinct
+ * error type rather than a message because the sign-in form has to react to it —
+ * showing a school picker — and matching on a string would break the moment the
+ * server reworded itself.
+ */
+export class SchoolChoiceRequiredError extends Error {
+  readonly schools: SchoolChoice[];
+
+  constructor(message: string, schools: SchoolChoice[]) {
+    super(message);
+    this.name = 'SchoolChoiceRequiredError';
+    this.schools = schools;
+  }
+}
 
 interface SessionValue {
   user: User | null;
@@ -13,7 +36,7 @@ interface SessionValue {
   status: 'loading' | 'authenticated' | 'anonymous';
   can: (code: PermissionCode) => boolean;
   canAtScope: typeof canAtScope;
-  login: (identifier: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, schoolCode?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -77,15 +100,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [clear]);
 
-  const login = useCallback(async (identifier: string, password: string) => {
+  const login = useCallback(async (identifier: string, password: string, schoolCode?: string) => {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
+      // Omit school_code entirely when absent. Sending an empty string would
+      // read as "the school whose slug is ''" rather than "I did not say".
+      body: JSON.stringify(
+        schoolCode ? { identifier, password, school_code: schoolCode } : { identifier, password },
+      ),
     });
 
     const body = (await res.json()) as {
-      data?: Omit<LoginResponse, 'refresh_token'>;
+      // school_code_required carries its payload in the envelope's usual data
+      // slot alongside the error, so both can be present at once.
+      data?: Omit<LoginResponse, 'refresh_token'> | { schools: SchoolChoice[] };
       error?: {
         code: string;
         message: string;
@@ -93,7 +122,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       };
     };
 
-    if (!res.ok || !body.data) {
+    if (body.error?.code === 'school_code_required') {
+      const schools = (body.data as { schools?: SchoolChoice[] } | undefined)?.schools ?? [];
+      throw new SchoolChoiceRequiredError(body.error.message, schools);
+    }
+
+    if (!res.ok || !body.data || !('access_token' in body.data)) {
       throw new Error(body.error?.message ?? 'Sign in failed');
     }
 

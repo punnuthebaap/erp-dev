@@ -40,6 +40,8 @@ export type ApiErrorCode =
   | 'internal_error'
   | 'validation_failed'
   | 'invalid_credentials'
+  /** The identifier exists at more than one school; resend with `school_code`. */
+  | 'school_code_required'
   | 'account_locked'
   | 'account_suspended'
   | 'token_revoked'

@@ -36,6 +36,11 @@ type APIError struct {
 	Code    string
 	Message string
 	Fields  map[string]string
+	// Data carries a machine-readable payload for errors the client is expected
+	// to act on rather than just display — the school list behind
+	// school_code_required is the first. It lands in the envelope's usual `data`
+	// slot, so no new response shape exists for a client to model.
+	Data any
 }
 
 func (e *APIError) Error() string { return e.Message }
@@ -73,7 +78,7 @@ func Fail(c *gin.Context, err error) {
 		_ = c.Error(err) // recorded by the logging middleware
 	}
 
-	c.AbortWithStatusJSON(apiErr.Status, Envelope{Err: &Error{
+	c.AbortWithStatusJSON(apiErr.Status, Envelope{Data: apiErr.Data, Err: &Error{
 		Code:    apiErr.Code,
 		Message: apiErr.Message,
 		Fields:  apiErr.Fields,
