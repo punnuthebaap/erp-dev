@@ -17,6 +17,7 @@ import (
 	"github.com/school-erp/backend/internal/middleware"
 	"github.com/school-erp/backend/internal/modules/academics"
 	"github.com/school-erp/backend/internal/modules/attendance"
+	"github.com/school-erp/backend/internal/modules/identity"
 	"github.com/school-erp/backend/internal/modules/auth"
 	"github.com/school-erp/backend/internal/modules/imports"
 	"github.com/school-erp/backend/internal/modules/notice"
@@ -82,14 +83,6 @@ func main() {
 	// pool, so they are stateless and need no dependencies of their own.
 	sessionSvc := session.NewService(session.NewRepository())
 	academicsSvc := academics.NewService(academics.NewRepository())
-	staffSvc := staff.NewService(staff.NewRepository())
-	studentSvc := student.NewService(student.NewRepository())
-	importsSvc := imports.NewService(imports.NewRepository(), imports.NewRegistry(
-		imports.ClassImporter{}, imports.StaffImporter{}, imports.StudentImporter{},
-	))
-
-	// R2.
-	attendanceSvc := attendance.NewService(attendance.NewRepository())
 
 	redisOpt, err := goredis.ParseURL(cfg.Redis.URL)
 	if err != nil {
@@ -98,6 +91,20 @@ func main() {
 	}
 	jobs := worker.NewClient(redisOpt.Addr, redisOpt.Password, redisOpt.DB)
 	defer jobs.Close()
+
+	// R3. The api only ever writes the queue row — it never creates a login,
+	// because control.users is not reachable from the request transaction. The
+	// worker owns the other half.
+	logins := identityQueue{Repository: identity.NewRepository(), jobs: jobs}
+
+	staffSvc := staff.NewService(staff.NewRepository(), logins)
+	studentSvc := student.NewService(student.NewRepository(), logins)
+	importsSvc := imports.NewService(imports.NewRepository(), imports.NewRegistry(
+		imports.ClassImporter{}, imports.StaffImporter{}, imports.StudentImporter{},
+	))
+
+	// R2.
+	attendanceSvc := attendance.NewService(attendance.NewRepository())
 
 	noticeSvc := notice.NewService(notice.NewRepository(), noticeQueue{jobs})
 
@@ -149,6 +156,24 @@ func main() {
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("graceful shutdown failed", "error", err)
 	}
+}
+
+// identityQueue is the api's half of login provisioning: the embedded repository
+// writes the queue row inside the request transaction, and the job client asks
+// the worker to drain it once that transaction commits. The two halves are
+// separate because the login itself lives in control.users, which the request
+// transaction cannot reach — see tenant/000009.
+type identityQueue struct {
+	*identity.Repository
+	jobs *worker.Client
+}
+
+func (q identityQueue) ProvisionLogins(ctx context.Context, tenantID uuid.UUID) error {
+	// Unique for a minute: admitting a class of forty students one after another
+	// needs one drain, not forty racing over the same rows.
+	_, err := q.jobs.Enqueue(ctx, tenantID, tasks.TypeIdentityProvision, nil,
+		asynq.Queue(worker.QueueDefault), asynq.Unique(time.Minute))
+	return err
 }
 
 // noticeQueue adapts the generic job client to the narrow interface the notice

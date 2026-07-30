@@ -921,8 +921,8 @@ document never claims more than the code does.
 |---|---|---|
 | 0 | CI workflow + the turbo breakage that made it necessary | ✅ landed |
 | 1a | Per-tenant login identifiers + optional `school_code` | ✅ landed |
-| 1b | Auto-provision logins at admission and staff creation | ⬅ in progress |
-| 1c | Backfill command for already-admitted students | pending |
+| 1b | Auto-provision logins at admission and staff creation | ✅ landed |
+| 1c | Backfill command for already-admitted people | ✅ landed |
 | 2 | Ledger core (schema + posting service + tests) | pending |
 | 3 | Fee heads, structures, per-student assignment | pending |
 | 4 | Collection, receipts, passbook | pending |
@@ -989,6 +989,62 @@ It is therefore a retryable worker job, which is the same conclusion R2 reached
 for notifications: write the intent, commit, then let the worker converge. The
 job must be idempotent — skip when `user_id` is already set — because it will be
 retried.
+
+**Stages 1b + 1c — logins are actually created**
+(`tenant/000009_login_provisioning`, `internal/modules/identity`, `cmd/backfill`).
+
+`cmd/seed` is no longer the only thing in the codebase that sets `user_id`.
+
+- `login_provisioning` is a queue in the tenant schema, written **in the same
+  transaction as the admission** — that intent is the part that can be atomic.
+  Unique on `(subject_type, subject_id)`, so a re-submitted admission, a retried
+  job and a re-run backfill all collapse onto one row.
+- The worker holds both halves: the tenant `Tx` for the queue and the subject
+  tables, and the **control pool** for `control.users`. Nothing else in the
+  codebase legitimately holds both, and it only does so because a login and the
+  student it belongs to are not in the same database.
+- Ordering: create `control.users` → link the tenant row → mark provisioned. If
+  the link fails the login is **deleted**, because an orphan would hold a phone
+  number hostage against the per-tenant unique index for a person who does not
+  exist.
+- Four terminal states, all visible in one table: `provisioned`, `skipped` (no
+  phone or email on record), `conflict` (the identifier already belongs to
+  someone else at this school), and pending-with-attempts-exhausted. `skipped`
+  and `conflict` are never retried — both need a human, and retrying them would
+  burn attempts and hide the worklist.
+- **Only the primary guardian** gets a login. One per family, not one per adult
+  on file.
+- Students are queued too, but a young child has no phone or email on record and
+  is therefore `skipped` automatically. The filter is the data, not an age rule
+  we would have to keep in step with each school's policy.
+- Passwords are 14 characters from `crypto/rand`, over an alphabet with
+  `0O1lI5S8B` removed — these get read aloud to parents over the phone.
+- Delivery reuses the R2 outbox, deduped on the provisioning row so a retry
+  cannot send a second welcome carrying a stale password.
+- `cmd/backfill -logins -all` queues everyone who predates this stage.
+  `-dry-run` runs the INSERT and rolls back, which is the only way to get a true
+  count. It only *queues*; the worker does the provisioning, so there is one code
+  path for "create a login" rather than a second one that drifts.
+- Latency: the api enqueues `identity:provision` after commit (unique for a
+  minute, so admitting a class of forty triggers one drain). `identity:tick`
+  every ten minutes is the safety net for an enqueue that never reached Redis.
+
+> ⚠️ **Bug this caught, and only end-to-end testing could have.** Logins were
+> created with `status = 'invited'` — the value the schema's CHECK constraint has
+> always allowed for exactly this — but `Login` accepted only `'active'`. Every
+> account the system created for itself was unusable, and the holder was told
+> their account was **suspended**. `canSignIn` now admits `'invited'`, and
+> changing the password promotes the row to `'active'`. It compiled, the unit
+> tests passed, and the feature was completely broken.
+
+Verified end to end against the live stack: admit → queue rows → worker
+provisions the guardian and skips the contactless student → welcome message
+carries a one-time password → parent signs in with it → changes it → row becomes
+`active` → parent sees **only their own child** (`own` scope resolving through
+`guardians.user_id`, which is the thing three phases were blocked on) → the
+one-time password is rejected. Backfill, re-run idempotency (0 new rows, no
+duplicate links) and the conflict path were each checked separately, and
+`cmd/seed` plus all seven demo logins still work.
 
 ---
 
@@ -1178,13 +1234,9 @@ rather than four new ones. **R0–R3 is the sellable demo.**
 
 **Carried into R3 — highest first:**
 
-1. **Provision logins at admission and at staff creation.** ⬅ **in progress, R3
-   stage 1b.** This surfaced three separate times before it was picked up: the
-   teacher `own` scope, the parent in-app inbox, and the parent app's "my
-   children" list all resolve through `staff.user_id` / `students.user_id` /
-   `guardians.user_id`, and nothing but `cmd/seed` set them. Every parent-facing
-   R3 screen (fee dues, receipts) has the same dependency. Stage 1a landed the
-   identifier change this depends on; see §11.3 for why it cannot be atomic.
+1. ~~**Provision logins at admission and at staff creation.**~~ **Done — R3
+   stages 1a–1c.** It had surfaced three separate times before it was picked up.
+   `cmd/seed` is no longer the only thing that sets `user_id`. See §11.3.
 2. ~~**Add a CI workflow.**~~ **Done — R3 stage 0.**
 3. **Move import execution to the worker.** The blocker is gone: the worker is
    tenant-aware and the job/row tables already model the async states.
@@ -1264,3 +1316,7 @@ was verified versus what only compiles.
 | Asking for the school at login | *(assumed mandatory)* | **only when the identifier is ambiguous** | Demanding it from everyone to serve the rare case is a worse product for the common one, and it would have broken every existing login |
 | Login provisioning | intended to be atomic with admission | **retryable worker job** | A Bridge/Silo tenant's pool is a different *database*, so a tenant transaction cannot reach `control.users` at all; even at Pool tier it is a different connection. Atomicity was never available |
 | `turbo` version | floating `^2.3.3` | **`packageManager` pinned** | 2.10.7 made the field mandatory, which silently killed every root npm script — including the ones CI was about to depend on |
+| Guardian logins | one per guardian on file | **primary guardian only** | Three adults per student triples the account count to serve one family; the second parent is added deliberately when asked for |
+| Student logins | an age or class rule | **queued for all, skipped when there is no phone or email** | A young child has no contact details on record, so the data already encodes the policy — and it stays correct without tracking each school's rule |
+| `invited` accounts | could not sign in | **`canSignIn` admits them; changing the password promotes to `active`** | The provisioned account was unusable and reported itself as *suspended*. Caught end to end, not by the type checker or the unit tests |
+| Credential delivery | a set-password token flow | **one-time password over the existing outbox** | A token table, an endpoint and a screen for a flow whose whole job is what `must_change_password` already does. Revisit if SMS delivery proves unreliable |

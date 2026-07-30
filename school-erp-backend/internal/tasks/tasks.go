@@ -23,6 +23,17 @@ const (
 	// safety net: scheduled notices whose time has come, and anything a crashed
 	// worker left pending, both need a trigger that no request will ever send.
 	TypeNotifyTick = "notify:tick"
+
+	// Identity (R3). TypeIdentityProvision drains one school's login queue.
+	// Enqueued by the api right after an admission or a staff record commits,
+	// because the login lives in control.users and the request transaction
+	// cannot reach it — see tenant/000009.
+	TypeIdentityProvision = "identity:provision"
+	// TypeIdentityTick is the same across every school on a schedule: the safety
+	// net for a request whose after-commit enqueue never ran, and the retry path
+	// for anything a crashed worker left pending. Without it, a login lost to a
+	// Redis blip is lost permanently and silently.
+	TypeIdentityTick = "identity:tick"
 )
 
 // AbsenceAlertsPayload asks the worker to notify guardians of every student

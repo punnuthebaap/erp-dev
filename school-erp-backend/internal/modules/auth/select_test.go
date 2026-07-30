@@ -86,6 +86,30 @@ func TestSelectLogin_SuspendedAccountReportsSuspended(t *testing.T) {
 	}
 }
 
+// Regression: R3 provisions logins with status 'invited' and a generated
+// one-time password. When only 'active' could sign in, every account the system
+// created for itself was unusable — and reported as *suspended*, which sent the
+// holder to the office instead of to the password field.
+func TestSelectLogin_InvitedAccountCanSignIn(t *testing.T) {
+	sel := selectLogin([]*User{user("one-time-pw", "invited", nil)}, verifier("one-time-pw"), now)
+
+	if sel.Err != nil {
+		t.Fatalf("an invited account must be able to sign in, got %v", sel.Err)
+	}
+	if len(sel.Matched) != 1 {
+		t.Fatalf("expected the invited account to match, got %d", len(sel.Matched))
+	}
+}
+
+func TestSelectLogin_OtherStatusesStillCannotSignIn(t *testing.T) {
+	for _, status := range []string{"suspended", "deleted", "", "pending"} {
+		sel := selectLogin([]*User{user("correct", status, nil)}, verifier("correct"), now)
+		if !errors.Is(sel.Err, errSuspended) {
+			t.Fatalf("status %q should not be able to sign in, got %v", status, sel.Err)
+		}
+	}
+}
+
 func TestSelectLogin_LockedBeatsSuspended(t *testing.T) {
 	until := now.Add(time.Hour)
 	sel := selectLogin([]*User{

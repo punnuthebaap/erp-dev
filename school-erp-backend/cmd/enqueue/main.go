@@ -45,6 +45,7 @@ func main() {
 		for _, t := range []string{
 			tasks.TypePartitionsEnsure, tasks.TypeAbsenceAlerts,
 			tasks.TypeNoticePublish, tasks.TypeNotifySend,
+			tasks.TypeIdentityProvision, tasks.TypeIdentityTick,
 		} {
 			fmt.Fprintln(os.Stderr, "  "+t)
 		}

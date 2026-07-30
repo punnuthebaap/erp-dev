@@ -16,6 +16,7 @@ import (
 
 	"github.com/school-erp/backend/internal/config"
 	"github.com/school-erp/backend/internal/modules/attendance"
+	"github.com/school-erp/backend/internal/modules/identity"
 	"github.com/school-erp/backend/internal/modules/notice"
 	"github.com/school-erp/backend/internal/platform/database"
 	"github.com/school-erp/backend/internal/platform/notify"
@@ -78,6 +79,17 @@ func main() {
 	attendanceRepo := attendance.NewRepository()
 	noticeRepo := notice.NewRepository()
 	dispatcher := notice.NewDispatcher(noticeRepo, buildProviders(cfg, log), 100)
+
+	// The identity service is the one place that holds both halves at once: a
+	// tenant repository taking the job's pinned Tx, and a control repository
+	// holding the primary pool. It has to, because a login and the student it
+	// belongs to are not in the same database.
+	identitySvc := identity.NewService(
+		identity.NewRepository(),
+		identity.NewControlRepository(cluster.Primary()),
+		noticeRepo,
+		log,
+	)
 
 	mux := asynq.NewServeMux()
 
@@ -156,6 +168,32 @@ func main() {
 			return nil
 		}))
 
+	// Login provisioning. Enqueued by the api after an admission or staff record
+	// commits; see tenant/000009 for why this cannot happen in that transaction.
+	mux.Handle(tasks.TypeIdentityProvision, rt.Tenant(tasks.TypeIdentityProvision,
+		func(ctx context.Context, tc worker.Ctx, _ json.RawMessage) error {
+			out, err := identitySvc.WithSchool(tc.Slug).Run(ctx, tc.Tx, tc.TenantID, 200)
+			if err != nil {
+				return err
+			}
+			if out.Claimed > 0 {
+				tc.Log.Info("logins provisioned",
+					"claimed", out.Claimed, "provisioned", out.Provisioned,
+					"skipped", out.Skipped, "conflicts", out.Conflicts, "failed", out.Failed)
+			}
+			return nil
+		}))
+
+	// The safety net. An after-commit enqueue that never reached Redis would
+	// otherwise lose a parent's login permanently and silently.
+	mux.HandleFunc(tasks.TypeIdentityTick, func(ctx context.Context, _ *asynq.Task) error {
+		return rt.FanOut(ctx, tasks.TypeIdentityTick,
+			func(ctx context.Context, tc worker.Ctx, _ json.RawMessage) error {
+				_, err := identitySvc.WithSchool(tc.Slug).Run(ctx, tc.Tx, tc.TenantID, 200)
+				return err
+			})
+	})
+
 	mux.HandleFunc(tasks.TypeNotifyTick, func(ctx context.Context, _ *asynq.Task) error {
 		return rt.FanOut(ctx, tasks.TypeNotifyTick,
 			func(ctx context.Context, tc worker.Ctx, _ json.RawMessage) error {
@@ -190,6 +228,15 @@ func main() {
 		asynq.NewTask(tasks.TypeNotifyTick, nil),
 		asynq.Queue(worker.QueueLow)); err != nil {
 		log.Error("cannot schedule the notification tick", "error", err)
+		os.Exit(1)
+	}
+	// Every ten minutes. A login is not urgent the way a scheduled notice is —
+	// the after-commit enqueue already handles the normal path in seconds, and
+	// this only catches what that missed.
+	if _, err := scheduler.Register("*/10 * * * *",
+		asynq.NewTask(tasks.TypeIdentityTick, nil),
+		asynq.Queue(worker.QueueLow)); err != nil {
+		log.Error("cannot schedule the identity tick", "error", err)
 		os.Exit(1)
 	}
 

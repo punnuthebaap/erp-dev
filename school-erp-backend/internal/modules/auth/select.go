@@ -10,6 +10,21 @@ import (
 // than that response directly so this file stays free of HTTP concerns.
 var errNoMatch = errors.New("no candidate authenticated")
 
+// canSignIn reports whether an account's status permits a login attempt.
+//
+// 'invited' is included, and that is not a loosening. R3 provisions logins for
+// guardians and staff with a generated one-time password and status 'invited' —
+// exactly the state the schema's CHECK constraint has always allowed for. When
+// only 'active' could sign in, every account the system created for itself was
+// unusable, and the holder was told their account was *suspended*, which is both
+// wrong and alarming.
+//
+// The account still cannot do anything until the password is changed:
+// must_change_password is set, and changing it promotes the row to 'active'.
+func canSignIn(status string) bool {
+	return status == "active" || status == "invited"
+}
+
 // Selection is the outcome of deciding which of several accounts a login is for.
 type Selection struct {
 	// Matched holds the accounts whose password verified. One is a normal login;
@@ -53,7 +68,7 @@ func selectLogin(candidates []*User, verify func(*User) bool, now time.Time) Sel
 		switch {
 		case u.LockedUntil != nil && u.LockedUntil.After(now):
 			sawLocked = true
-		case u.Status != "active":
+		case !canSignIn(u.Status):
 			sawSuspended = true
 		default:
 			sel.Tried = append(sel.Tried, u)

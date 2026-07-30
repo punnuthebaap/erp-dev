@@ -12,9 +12,35 @@ import (
 	"github.com/school-erp/backend/internal/httpx"
 )
 
-type Service struct{ repo *Repository }
+// LoginQueue records that a staff member should be given a login. An interface
+// rather than the identity module itself: the queue row is the only part that
+// can be written in this transaction, because the login lives in another
+// database. See tenant/000009.
+type LoginQueue interface {
+	Enqueue(ctx context.Context, tx pgx.Tx, subjectType string, subjectID, branchID uuid.UUID) error
+	// ProvisionLogins asks the worker to drain the queue now, so a new teacher
+	// can sign in immediately rather than after the ten-minute tick.
+	ProvisionLogins(ctx context.Context, tenantID uuid.UUID) error
+}
 
-func NewService(r *Repository) *Service { return &Service{repo: r} }
+type Service struct {
+	repo   *Repository
+	logins LoginQueue
+}
+
+func NewService(r *Repository, q LoginQueue) *Service {
+	return &Service{repo: r, logins: q}
+}
+
+// AfterWrite runs once the request transaction has committed. The enqueue
+// failure is swallowed on purpose: the queue row is durable and the tick is the
+// safety net.
+func (s *Service) AfterWrite(ctx context.Context, actor *httpx.Actor) {
+	if s.logins == nil || actor.TenantID == nil {
+		return
+	}
+	_ = s.logins.ProvisionLogins(ctx, *actor.TenantID)
+}
 
 func (s *Service) List(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, q ListQuery) ([]Staff, int64, error) {
 	if q.Page < 1 {
@@ -71,6 +97,13 @@ func (s *Service) Create(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req
 		case strings.Contains(err.Error(), "foreign key"):
 			return nil, httpx.Invalid("Unknown department or designation", nil)
 		}
+		return nil, err
+	}
+
+	// A teacher who cannot sign in cannot take attendance, and attendance is the
+	// one thing the whole school notices immediately. This is also what makes the
+	// 'own' scope work at all: it resolves through staff.user_id.
+	if err := s.logins.Enqueue(ctx, tx, "staff", id, branchID); err != nil {
 		return nil, err
 	}
 	return s.repo.Get(ctx, tx, id)

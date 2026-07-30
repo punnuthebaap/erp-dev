@@ -142,7 +142,12 @@ func (r *Repository) RecordSuccessfulLogin(ctx context.Context, userID uuid.UUID
 func (r *Repository) UpdatePassword(ctx context.Context, userID uuid.UUID, hash string) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE control.users
-		   SET password_hash = $2, must_change_password = false, updated_at = now()
+		   -- An 'invited' account becomes fully active the moment its holder
+		   -- replaces the generated password. That is what the invitation was
+		   -- for, so there is nothing further to accept.
+		   SET password_hash = $2, must_change_password = false,
+		       status = CASE WHEN status = 'invited' THEN 'active' ELSE status END,
+		       updated_at = now()
 		 WHERE id = $1`, userID, hash)
 	return err
 }

@@ -12,9 +12,37 @@ import (
 	"github.com/school-erp/backend/internal/httpx"
 )
 
-type Service struct{ repo *Repository }
+// LoginQueue records that a person should be given a login. It is an interface
+// so this package does not depend on the identity module, and because the queue
+// is the only part of provisioning that can happen in this transaction — the
+// login itself lives in another database. See tenant/000009.
+type LoginQueue interface {
+	Enqueue(ctx context.Context, tx pgx.Tx, subjectType string, subjectID, branchID uuid.UUID) error
+	// ProvisionLogins asks the worker to drain the queue now. Called after the
+	// request commits, so a parent gets their login in seconds rather than
+	// waiting for the ten-minute tick.
+	ProvisionLogins(ctx context.Context, tenantID uuid.UUID) error
+}
 
-func NewService(r *Repository) *Service { return &Service{repo: r} }
+type Service struct {
+	repo   *Repository
+	logins LoginQueue
+}
+
+func NewService(r *Repository, q LoginQueue) *Service {
+	return &Service{repo: r, logins: q}
+}
+
+// AfterWrite is called once the request transaction has committed. Enqueue
+// failures are deliberately not returned: the queue rows are already durable,
+// and the identity tick picks them up regardless. Failing the admission because
+// a Redis hiccup delayed a welcome SMS would be the wrong trade.
+func (s *Service) AfterWrite(ctx context.Context, actor *httpx.Actor) {
+	if s.logins == nil || actor.TenantID == nil {
+		return
+	}
+	_ = s.logins.ProvisionLogins(ctx, *actor.TenantID)
+}
 
 var errNoSession = httpx.NewError(http.StatusConflict, "no_active_session",
 	"No academic session is active. Create one before admitting students.")
@@ -171,9 +199,26 @@ func (s *Service) Admit(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req 
 	}
 
 	for _, g := range req.Guardians {
-		if _, err := s.repo.AddGuardian(ctx, tx, studentID, g); err != nil {
+		guardian, err := s.repo.AddGuardian(ctx, tx, studentID, g)
+		if err != nil {
 			return nil, err
 		}
+		// Only the primary guardian. Provisioning a login for every father,
+		// mother and guardian on file triples the account count to serve one
+		// family; the second parent is added deliberately when asked for.
+		if g.IsPrimary {
+			if err := s.logins.Enqueue(ctx, tx, "guardian", guardian.ID, branchID); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	// The student gets one too. In practice a young child has neither phone nor
+	// email on record, so the job marks them skipped rather than creating an
+	// account nobody can sign in to — the filter is the data, not an age rule
+	// we would have to keep in step with each school's policy.
+	if err := s.logins.Enqueue(ctx, tx, "student", studentID, branchID); err != nil {
+		return nil, err
 	}
 
 	return s.repo.Get(ctx, tx, sessionID, studentID)
@@ -245,8 +290,21 @@ func (s *Service) ListGuardians(ctx context.Context, tx pgx.Tx, actor *httpx.Act
 }
 
 func (s *Service) AddGuardian(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, studentID uuid.UUID, req GuardianRequest) (*Guardian, error) {
-	if _, err := s.Get(ctx, tx, actor, studentID); err != nil {
+	st, err := s.Get(ctx, tx, actor, studentID)
+	if err != nil {
 		return nil, err
 	}
-	return s.repo.AddGuardian(ctx, tx, studentID, req)
+	guardian, err := s.repo.AddGuardian(ctx, tx, studentID, req)
+	if err != nil {
+		return nil, err
+	}
+	// Same rule as admission: the primary guardian is the one who gets the app.
+	// A guardian added here is often exactly the correction that fixes a student
+	// whose admission left them with no contactable adult.
+	if req.IsPrimary {
+		if err := s.logins.Enqueue(ctx, tx, "guardian", guardian.ID, st.BranchID); err != nil {
+			return nil, err
+		}
+	}
+	return guardian, nil
 }

@@ -83,11 +83,13 @@ func (h *Handler) Create(c *gin.Context) {
 		httpx.Fail(c, httpx.Invalid("Invalid request body: "+err.Error(), nil))
 		return
 	}
-	out, err := h.svc.Create(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c), req)
+	actor := httpx.MustActor(c)
+	out, err := h.svc.Create(c.Request.Context(), httpx.Tx(c), actor, req)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
+	c.Set(httpx.CtxAfterCommit, func() { h.svc.AfterWrite(c.Request.Context(), actor) })
 	httpx.Created(c, out)
 }
 

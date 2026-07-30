@@ -714,6 +714,59 @@ the identical message, "Incorrect username or password", and both take the same
 amount of time. That is deliberate: a faster "no such user" response would let an
 attacker discover which emails are registered.
 
+#### Where a parent's login actually comes from
+
+Nobody types a parent into a "create user" screen. When the office admits a
+student and fills in the primary guardian's phone number, that guardian gets a
+login automatically, with a random one-time password sent to them by SMS. The
+first time they sign in they are made to choose their own.
+
+The interesting part is that this **cannot happen in one step**, and the reason
+is worth understanding because it shapes a lot of the codebase:
+
+- The student record goes into that school's own schema.
+- The login goes into `control.users`, which is a different schema — and for a
+  large school on its own database, a different *server*.
+
+Two databases cannot be written in one transaction. So if the login were created
+directly during admission and something failed halfway, you would get either a
+student with no login and nothing recording that fact, or a login for a student
+who was never admitted.
+
+Instead, admission writes a small row that says *"this person should get a
+login"* into the same schema, in the same transaction as the student. That part
+is safe. A background worker then reads those rows and creates the actual
+logins, retrying anything that fails. You can watch the whole queue:
+
+```sql
+SET search_path TO school_dps_ranchi, public;
+SELECT subject_type, status, reason FROM login_provisioning ORDER BY created_at;
+```
+
+`status` tells you what happened:
+
+| status | meaning |
+|---|---|
+| `provisioned` | login created and linked |
+| `skipped` | no phone or email on record — very common for young students |
+| `conflict` | that phone/email is already someone else's login at this school |
+
+`skipped` is not a failure. A Class 1 student has no phone of their own, so no
+account is created for them — their parent's account is the one that matters.
+Nobody had to write an age rule; the missing data says it.
+
+For students admitted before this existed, `backfill` queues them:
+
+```powershell
+go run ./cmd/backfill -logins -all -dry-run   # count only, writes nothing
+go run ./cmd/backfill -logins -all            # actually queue them
+go run ./cmd/enqueue -type identity:tick      # provision now instead of waiting
+```
+
+> ⚠️ Provisioning sends every one of those people an SMS with a password. On a
+> real school with 3,000 students that is thousands of messages at once. Run it
+> when the school is expecting it.
+
 #### "Choose your school" — why it sometimes appears
 
 An email or phone number is unique **within one school**, not across the whole

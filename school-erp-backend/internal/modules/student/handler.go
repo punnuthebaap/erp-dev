@@ -93,11 +93,15 @@ func (h *Handler) Admit(c *gin.Context) {
 		httpx.Fail(c, httpx.Invalid("Invalid request body: "+err.Error(), nil))
 		return
 	}
-	out, err := h.svc.Admit(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c), req)
+	actor := httpx.MustActor(c)
+	out, err := h.svc.Admit(c.Request.Context(), httpx.Tx(c), actor, req)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
+	// The provisioning job must not start until the queue rows are committed, or
+	// it claims nothing and the login waits for the next tick.
+	c.Set(httpx.CtxAfterCommit, func() { h.svc.AfterWrite(c.Request.Context(), actor) })
 	httpx.Created(c, out)
 }
 
@@ -160,11 +164,13 @@ func (h *Handler) AddGuardian(c *gin.Context) {
 		httpx.Fail(c, httpx.Invalid("Invalid request body", nil))
 		return
 	}
-	out, err := h.svc.AddGuardian(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c), id, req)
+	actor := httpx.MustActor(c)
+	out, err := h.svc.AddGuardian(c.Request.Context(), httpx.Tx(c), actor, id, req)
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
+	c.Set(httpx.CtxAfterCommit, func() { h.svc.AfterWrite(c.Request.Context(), actor) })
 	httpx.Created(c, out)
 }
 
