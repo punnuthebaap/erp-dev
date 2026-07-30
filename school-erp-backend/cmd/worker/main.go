@@ -241,6 +241,12 @@ func buildProviders(cfg *config.Config, log *slog.Logger) *notify.Registry {
 	// Comma-separated, e.g. NOTIFY_LOG_CHANNELS=whatsapp,sms,push. Defaults to
 	// every paid channel outside production and to none inside it: a real school
 	// must never have its fee reminders "delivered" to a log line.
+	//
+	// To disable them all in development, set it to a value that names no real
+	// channel — NOTIFY_LOG_CHANNELS=none. An *empty* value will not do it:
+	// envOr treats empty as unset and falls back to the default, which is how
+	// you end up testing the fallback chain against a worker that still has
+	// every channel enabled.
 	logged := strings.Split(envOr("NOTIFY_LOG_CHANNELS", defaultLoggedChannels(cfg)), ",")
 	loggedSet := map[string]bool{}
 	for _, ch := range logged {

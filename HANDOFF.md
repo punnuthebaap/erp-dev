@@ -803,19 +803,25 @@ staff, students. Key properties:
 | Absence alerts run twice → `queued: 1` then `queued: 0, already_sent: 1` | ✅ |
 | Notice targeted at parents: admin + parent see it, teacher + librarian do not | ✅ |
 
-**Still unverified — read this before assuming R2 is airtight:**
+**Verified — the full stack rebuilt from an empty Docker volume:**
 
-1. The web and mobile **screens have never been driven through a browser** against
-   the running API. Every endpoint behind them has been, per role, with curl. The
-   wire contract (TS types mirroring Go DTOs) remains hand-maintained.
-2. **In-app delivery of absence alerts is fixed but not proven end to end.** The
-   `AbsentGuardians` query now returns the guardian's `user_id` (verified
-   standalone against the live database) and `EnqueueOne` writes it, but the full
-   mark → alert → dispatch → inbox run was interrupted when the host disk filled.
-   **Re-run this first** (see §12): mark a student with a linked guardian absent,
-   `enqueue -type attendance:absence.alerts`, then check
-   `notifications.user_id IS NOT NULL` and that the row reaches `sent` over
-   `in_app` rather than `skipped`.
+Everything below was re-run after the host disk failure forced a Docker
+reinstall, so it doubles as a from-scratch check of the documented setup path:
+5 control migrations → bootstrap → provision 2 schools (8 tenant migrations
+each) → seed → session/class/section/staff/2 students via the API.
+
+| Check | Result |
+|---|---|
+| Absence alert carries the guardian's `user_id` | ✅ |
+| …delivered over WhatsApp when configured | ✅ |
+| …**falls through to `in_app` when every paid channel is unconfigured**, recording both declines, instead of `skipped` | ✅ |
+| Alert lands in the parent's inbox with `unread: 2` | ✅ |
+| Seeder honestly reports "no enrolled student with a guardian yet" on an empty school | ✅ |
+
+**Still unverified:** the web and mobile **screens have never been driven through
+a browser** against the running API. Every endpoint behind them has been, per
+role, with curl. The wire contract (TS types mirroring Go DTOs) remains
+hand-maintained.
 
 **Three fixes landed while checking the role matrix row by row** — each was
 invisible until something was actually run:
@@ -1001,32 +1007,65 @@ curl -s localhost:8080/api/v1/branches -H "authorization: Bearer $SCHOOL_TOKEN"
 Also verify in the DB: `\dn` should show `control` and `school_dps_ranchi`; the
 school's `roles` table should contain 8 rows.
 
-### R2 smoke test — run this first when picking the project back up
+### Rebuilding the demo from an empty database
 
-The one R2 path that was never proven end to end. It needs Docker up and
-migrations applied.
+Run this after a Docker reset — it is the exact sequence used to restore the
+demo after R2, and it verifies the whole R0→R2 path in about three minutes.
 
 ```bash
-# 0. demo data — idempotent, safe to re-run, and it re-aligns the demo logins
-docker compose run --rm --entrypoint seed api -school dps-ranchi
+docker compose up -d --build                       # 5 control migrations run automatically
+docker compose run --rm --entrypoint bootstrap api \
+  -email admin@erp.local -password 'PlatformAdmin!2026' -name 'Platform Admin'
 
-# 1. mark a student whose primary guardian has a login (2026/101 in the seeded
-#    data) absent, via the web app or the API
-# 2. resolve the alert into the outbox
+# provision a school as the platform admin (POST /api/v1/schools) — this creates
+# the schema, runs all 8 tenant migrations and seeds the 8 system roles
+# then:
+docker compose run --rm --entrypoint seed api -school dps-ranchi
+```
+
+**Order matters.** `seed` links the teacher, student and parent logins to real
+records, so it must run *after* at least one enrolled student with a guardian
+exists. On an empty school it says so rather than pretending:
+`no enrolled student with a guardian yet — student and parent logins stay unlinked`.
+Re-run it after creating students; it is idempotent.
+
+A super_admin is school-wide, so `POST /classes` and `POST /staff` require an
+explicit `branch_id` — `branch_id is required for school-wide users` is the
+correct response, not a bug.
+
+### Absence-alert smoke test — the whole notification path in four commands
+
+```bash
+# 1. mark a student whose primary guardian has a login absent (web app or API)
+# 2. resolve the absentees into outbox rows
 docker compose run --rm --entrypoint enqueue api \
   -type attendance:absence.alerts -school dps-ranchi \
-  -payload '{"branch_id":"<main-campus-uuid>","date":"<today>"}'
+  -payload '{"branch_id":"<branch-uuid>","date":"<yyyy-mm-dd>"}'
 
-# 3. drain it (or wait up to 5 minutes for the notify:tick cron)
+# 3. drain the outbox (or wait up to 5 minutes for the notify:tick cron)
 docker compose run --rm --entrypoint enqueue api -type notify:send -school dps-ranchi
 ```
 
-Then in psql — the row must carry a `user_id` and land on `in_app`, not `skipped`:
-
 ```sql
+-- the row must carry a user_id, and land 'sent' rather than 'skipped'
 SELECT kind, status, channel, phone, user_id IS NOT NULL AS has_user, last_error
   FROM school_dps_ranchi.notifications WHERE kind = 'attendance.absent';
 ```
+
+**To exercise the fallback chain**, run a worker with the paid channels turned
+off. Note the value — an *empty* `NOTIFY_LOG_CHANNELS` falls back to the default
+(every channel on), so use a string that names no real channel:
+
+```bash
+docker compose stop worker
+docker compose run --rm -d -e NOTIFY_LOG_CHANNELS=none --name w_inapp --entrypoint worker api
+# …mark absent on a different date (dedupe_key is per student per day), enqueue…
+docker rm -f w_inapp && docker compose up -d worker
+```
+
+The row should then read `channel = in_app` with
+`last_error = "whatsapp: channel not configured; sms: channel not configured; …"` —
+the declines are recorded, not swallowed.
 
 ### Environment: the host disk
 

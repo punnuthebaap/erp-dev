@@ -332,20 +332,21 @@ Admin's — that is the permission system working, not a bug.
 1. **Parent → Students.** You see only the child that login is a guardian of. Ask
    for another student directly and you get **404, not 403** — a 403 would
    confirm that child exists, which a parent should not learn.
-2. **Teacher → Attendance.** The teacher can open and mark VIII-A and VIII-B
-   (they are class teacher of one and teach Maths to the whole class), and gets
-   `not_your_section` on any other section *in the same campus*. That is the
-   `own` scope resolving through the timetable, not through the role.
-3. **Accountant → Attendance report.** Works, while the register itself is 403.
-   The accounts office needs the numbers for fee follow-up and has no business
-   marking a child present.
+2. **Teacher → Attendance.** The teacher can open and mark IX-A, because the
+   seeder made them its class teacher. Create a second section and they get
+   `not_your_section` on it — same campus, same role, different answer. That is
+   `own` scope resolving through the **timetable**, not through the role.
+3. **Accountant → Attendance report.** The report works while the register itself
+   returns 403. The accounts office needs the numbers for fee follow-up and has
+   no business marking a child present. (This one was broken until R2 closed:
+   the permission existed but the route only accepted a different one, so the
+   grant reached nothing.)
 
-> **A quirk of the demo data:** the demo school has two campuses, and the seeded
-> classes are split across them. The teacher login sits in *DPS-II Gandhinagar*
-> (that is where its staff record is) while every other login sits in *Main
-> Campus*. So the teacher legitimately gets **404** on Main Campus sections. That
-> is the branch filter, not a broken permission — and it is worth knowing before
-> you conclude something is wrong.
+> **If you see a 404 where you expected data:** check which *branch* the login is
+> in. A school can have several campuses, and a user scoped to one gets **404**
+> for another's records — deliberately, since 403 would confirm they exist. The
+> freshly seeded demo has a single campus, so this should not bite; it did during
+> development, and it looks exactly like a broken permission.
 
 **Being honest about scope:** fees, exams, homework and timetable do **not exist
 yet** — they are R3–R5. What exists is the platform (R0), the academic core
@@ -812,10 +813,14 @@ Three behaviours are deliberate and worth knowing:
 On a Sunday or a declared holiday, a banner appears: *"The school is closed on
 this date."* You can still mark a makeup class — it just warns first.
 
-**Try it:** sign in as `teacher@dps-ranchi.local` and pick VIII-A, then VIII-B.
-Both work: they are class teacher of one and teach Maths to the whole class. Any
-other section returns *"You can only take attendance for sections you teach."*
-That comes from the timetable, not from the role.
+**Try it:** sign in as `teacher@dps-ranchi.local` and open the seeded section —
+it works, because the seeder made them its class teacher. Add a second section as
+an admin and the same teacher gets *"You can only take attendance for sections
+you teach."* That comes from the timetable, not from the role.
+
+A subject assignment counts too: a `class_subjects` row with no section attached
+covers **every** section of that class, so a Maths teacher can mark all of IX
+without being class teacher of any of it.
 
 ### `/attendance/report`
 

@@ -205,8 +205,23 @@ func linkTeacher(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, sche
 		log.Error("link demo teacher to staff record", "error", err)
 		return
 	}
-	fmt.Printf("  teacher login linked to a staff record and moved to its branch,\n" +
-		"  so attendance 'own' scope resolves to the sections they actually teach.\n\n")
+	// Give them a section to actually teach.
+	//
+	// Linking the login is only half of it: 'own' scope resolves through the
+	// timetable, so a teacher who is class teacher of nothing and assigned no
+	// subject can open no register at all. That is correct behaviour and a
+	// useless demo — the screen looks broken rather than empty.
+	tag, err := pool.Exec(ctx, fmt.Sprintf(`
+		UPDATE %s.sections SET class_teacher_id = $1
+		 WHERE id = (SELECT id FROM %s.sections WHERE class_teacher_id IS NULL
+		              ORDER BY created_at LIMIT 1)`, q, q), staffID)
+	if err != nil {
+		log.Error("assign the demo teacher to a section", "error", err)
+	}
+
+	fmt.Printf("  teacher login linked to a staff record and moved to its branch,\n"+
+		"  so attendance 'own' scope resolves to the sections they actually teach.\n"+
+		"  sections assigned as class teacher: %d\n\n", tag.RowsAffected())
 }
 
 // linkFamily points the demo student and parent logins at a real student and one
