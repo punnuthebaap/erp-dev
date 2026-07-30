@@ -1,7 +1,8 @@
 # School ERP — Project Handoff & Development Context
 
-**Status:** R0, R1 and R2 complete (both repos). Next phase: R3.
-**Last updated:** 29 July 2026
+**Status:** R0, R1 and R2 complete (both repos). **R3 in progress** — stages 0
+and 1a landed, see §11.3.
+**Last updated:** 30 July 2026
 **Repos:** `school-erp-backend/` (Go) · `school-erp-frontend/` (Turborepo)
 
 ---
@@ -911,6 +912,84 @@ hand-maintained (TS types mirror Go DTOs) and unverified at runtime.
   `current transaction is aborted`, with the real cause gone.
 - A literal UTF-8 BOM in Go source is a compile error; write `string(rune(0xFEFF))`.
 
+### 11.3 R3 in progress — what has landed so far
+
+R3 is being built in stages. This section is updated as each one lands, so the
+document never claims more than the code does.
+
+| Stage | What | State |
+|---|---|---|
+| 0 | CI workflow + the turbo breakage that made it necessary | ✅ landed |
+| 1a | Per-tenant login identifiers + optional `school_code` | ✅ landed |
+| 1b | Auto-provision logins at admission and staff creation | ⬅ in progress |
+| 1c | Backfill command for already-admitted students | pending |
+| 2 | Ledger core (schema + posting service + tests) | pending |
+| 3 | Fee heads, structures, per-student assignment | pending |
+| 4 | Collection, receipts, passbook | pending |
+| 5 | Online payment + idempotent gateway webhook | pending |
+| 6 | Parent surfaces (web + mobile), docs regenerated | pending |
+
+**Stage 0 — CI (`.github/workflows/ci.yml`, first CI in the project's life).**
+
+The frontend's root scripts were dead before this: `turbo` floated from the
+declared `^2.3.3` to 2.10.7, which requires a `packageManager` field the repo
+never had, so `typecheck`, `build`, `lint` and `dev` all failed before running
+anything. Adding CI first would have produced a green pipeline that executed no
+frontend checks at all. Prettier had the same shape of problem — never declared,
+so `npx prettier` resolved an arbitrary version; it is now pinned with
+`format` / `format:check` scripts and a `.prettierignore`.
+
+CI runs Go build/vet/test and frontend ci/format/typecheck/build. Two deliberate
+inclusions: `go mod tidy` + `git diff --exit-code`, which catches an import that
+builds locally off a warm module cache and fails on a clean checkout; and
+`npm ci` rather than `npm install`, which fails on lockfile drift instead of
+silently repairing it.
+
+> ⚠️ **`next lint` is deliberately not in CI.** ESLint was never configured, so
+> `npm run lint` drops into an interactive prompt and hangs. Wiring it up means
+> linting all of R0–R2 and belongs in its own pass.
+
+**Stage 1a — identifiers are per-school, not per-platform**
+(`control/000006_identifiers_per_tenant`).
+
+`control.users` enforced globally unique email/phone, which made an ordinary case
+unrepresentable: a parent with one child at each of two schools cannot have the
+same phone on both records. Stage 1b provisions a login for every guardian at
+admission, so the first sibling pair across two schools would have hit a unique
+violation on an INSERT nobody could see.
+
+- `UNIQUE (tenant_id, email)` and `(tenant_id, phone)`, both **`NULLS NOT
+  DISTINCT`** — platform admins have `tenant_id IS NULL`, and under Postgres'
+  default every NULL is distinct, so a plain index would have accepted two
+  platform admins sharing an address.
+- `school_code` on login is **optional and not on the sign-in form**. The server
+  resolves the school from the password alone and returns `school_code_required`
+  (409, with the school list in the envelope's `data`) only when it genuinely
+  cannot. A parent with one child answers nothing extra.
+- An unknown school code returns the same generic `invalid_credentials` as a
+  wrong one, or login becomes a directory of every school on the platform.
+- `selectLogin` (`internal/modules/auth/select.go`) is pure and separately
+  tested — 11 cases. Locked/suspended accounts are excluded *before* bcrypt; a
+  locked account at school A must not block signing in to school B; ambiguity is
+  only ever reported after a password verifies.
+- `httpx.APIError` gained a `Data` field so an error can carry a machine-readable
+  payload in the envelope's usual `data` slot — no new response shape to model.
+
+### The constraint that shapes Stage 1b
+
+**A tenant transaction cannot write `control.users`.** For a Bridge or Silo tier
+school the tenant pool is a *different database*, so `control` is not merely on a
+different search_path — it is unreachable. Even at Pool tier the control pool is
+a different connection from the request's tenant transaction, so there is no
+shared transaction to enlist in.
+
+So login provisioning **cannot be atomic with admission**, and pretending
+otherwise would produce a student with no login and no record of the failure.
+It is therefore a retryable worker job, which is the same conclusion R2 reached
+for notifications: write the intent, commit, then let the worker converge. The
+job must be idempotent — skip when `user_id` is already set — because it will be
+retried.
+
 ---
 
 ## 12. Local development setup
@@ -1081,9 +1160,11 @@ Under memory pressure `go build` can also die with
 `runtime: failed to create new OS thread`. `go build -p 2` works around it.
 
 ### Not yet done — do these
-- GitHub Actions workflow (build → vet → test → tsc → next build → prettier
-  --check). Absent for three phases now; it is the highest-value hour available.
-- `.env` files are not created, only `.env.example`
+- ~~GitHub Actions workflow~~ — **done in R3 stage 0**, see §11.3.
+- `npm run lint` is broken: ESLint was never configured, so `next lint` opens an
+  interactive prompt. Deliberately left out of CI; needs its own pass.
+- `go test -race` runs in CI but has never been run locally on this machine —
+  there is no gcc on it, and `-race` requires cgo.
 
 ---
 
@@ -1097,15 +1178,14 @@ rather than four new ones. **R0–R3 is the sellable demo.**
 
 **Carried into R3 — highest first:**
 
-1. **Provision logins at admission and at staff creation.** This has now surfaced
-   three separate times: the teacher `own` scope, the parent in-app inbox, and
-   the parent app's "my children" list all resolve through `staff.user_id` /
-   `students.user_id` / `guardians.user_id`, and nothing but `cmd/seed` sets
-   them. Every parent-facing R3 screen (fee dues, receipts) has the same
-   dependency. This is the single biggest gap in the product.
-2. **Add a CI workflow** — build, vet, test, tsc, next build, prettier --check.
-   Still absent after three phases. It would have caught the React duplication
-   and the repo-wide formatting drift automatically.
+1. **Provision logins at admission and at staff creation.** ⬅ **in progress, R3
+   stage 1b.** This surfaced three separate times before it was picked up: the
+   teacher `own` scope, the parent in-app inbox, and the parent app's "my
+   children" list all resolve through `staff.user_id` / `students.user_id` /
+   `guardians.user_id`, and nothing but `cmd/seed` set them. Every parent-facing
+   R3 screen (fee dues, receipts) has the same dependency. Stage 1a landed the
+   identifier change this depends on; see §11.3 for why it cannot be atomic.
+2. ~~**Add a CI workflow.**~~ **Done — R3 stage 0.**
 3. **Move import execution to the worker.** The blocker is gone: the worker is
    tenant-aware and the job/row tables already model the async states.
 4. **Schedule absence alerts.** `attendance:absence.alerts` works but is only
@@ -1137,11 +1217,9 @@ rather than four new ones. **R0–R3 is the sellable demo.**
   first migration**
 
 **Open questions, still open:**
-- Multi-tenant login: `control.users` enforces globally unique email/phone. A
-  parent with children in two schools breaks this. Options: tenant selection
-  screen after login, or scoping identifiers per tenant. Marked `TODO` in
-  `control/000001_init.up.sql`. **Decide before login auto-provisioning ships**,
-  since that is what will start creating parent logins in volume.
+- ~~Multi-tenant login~~ — **decided and shipped, R3 stage 1a.** Identifiers are
+  unique per `(tenant_id, …)`; `school_code` on login is optional and asked for
+  only when the identifier is ambiguous. See §11.3 and the decision log.
 - Admission number format — likely per-school configurable (`settings` table).
 - Whether e-Records and Student Management share one `persons` table or stay
   separate for students vs staff.
@@ -1181,3 +1259,8 @@ was verified versus what only compiles.
 | Unconfigured channels | omitted from the registry | **registered, decline explicitly** | A missing provider reports "no provider", which reads like a deployment bug; "channel not configured" reads like a plan the school has not bought |
 | Log provider addressing | phone → email → tokens for every channel | **per-channel address** | It "delivered" a push to a phone number: the fallback chain stopped there and a parent with no app installed got nothing, while the outbox recorded a success |
 | Prettier | no config, hand-formatted | **`.prettierrc.json` matching the existing style** | Running the tool with defaults rewrote every file to double quotes; the config makes the existing style enforceable instead of conventional |
+| Login identifiers | globally unique email/phone | **unique per `(tenant_id, …)`, `NULLS NOT DISTINCT`** | A parent with a child at each of two schools was unrepresentable. Auto-provisioning at admission is what makes it bite, and the swap is one index now versus a live migration across every school schema later |
+| Multi-tenant login | *(open question since R0)* | **per-tenant identifiers + optional `school_code`; rejected the global-identity + `user_tenants` join** | The join turns `users.tenant_id` from a column into a lookup, and that column is what the JWT, the refresh-token family and the Redis RBAC cache key are all built on. One user row still belongs to exactly one school |
+| Asking for the school at login | *(assumed mandatory)* | **only when the identifier is ambiguous** | Demanding it from everyone to serve the rare case is a worse product for the common one, and it would have broken every existing login |
+| Login provisioning | intended to be atomic with admission | **retryable worker job** | A Bridge/Silo tenant's pool is a different *database*, so a tenant transaction cannot reach `control.users` at all; even at Pool tier it is a different connection. Atomicity was never available |
+| `turbo` version | floating `^2.3.3` | **`packageManager` pinned** | 2.10.7 made the field mandatory, which silently killed every root npm script — including the ones CI was about to depend on |

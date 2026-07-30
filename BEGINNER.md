@@ -506,6 +506,24 @@ which school they belong to — that is exactly what we are trying to find out. 
 all logins live in one shared table, and each row records which school it belongs
 to. Everything *after* login happens inside that school's own schema.
 
+A row is still tied to exactly **one** school. A parent with children at two
+schools has two rows, which is why the same phone number can appear twice in this
+table — but never twice for the same school:
+
+```sql
+-- The uniqueness rule. Note it is (tenant_id, email), not email alone.
+SELECT indexname, indexdef
+  FROM pg_indexes
+ WHERE schemaname = 'control' AND tablename = 'users'
+   AND indexname LIKE '%uniq%';
+```
+
+You will see `NULLS NOT DISTINCT` on both indexes. That is there because platform
+admins (the software vendor — you) have no school, so their `tenant_id` is NULL.
+Postgres normally treats every NULL as different from every other NULL, which
+would have quietly allowed two platform admins to share one email address — the
+one kind of account where a duplicate would be most dangerous.
+
 ### Useful queries
 
 Open **Tools → Query Tool** and try:
@@ -695,6 +713,29 @@ cookie (which would have given them 30 days). Neither is stored in
 the identical message, "Incorrect username or password", and both take the same
 amount of time. That is deliberate: a faster "no such user" response would let an
 attacker discover which emails are registered.
+
+#### "Choose your school" — why it sometimes appears
+
+An email or phone number is unique **within one school**, not across the whole
+platform. That is on purpose: a parent with one child at DPS Ranchi and another
+at St. Xavier's is an ordinary situation, and the same mobile number has to work
+on both records.
+
+Almost always the app can work out which school you mean without asking, because
+your password differs between them. Only when the *same* identifier **and** the
+*same* password exist at two schools is there genuine ambiguity, and only then
+does the sign-in form show a list of schools to pick from.
+
+Two details worth noticing, both deliberate:
+
+- The school list only appears **after your password is correct**. If it appeared
+  before, anyone could type a stranger's phone number and learn which schools
+  they have children at.
+- If you get the password wrong while your identifier is ambiguous, you get the
+  ordinary "Incorrect username or password" — no list.
+
+The demo logins below are unaffected: each exists at exactly one school, so you
+are never asked to choose.
 
 ### After login — the shell
 
