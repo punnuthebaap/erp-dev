@@ -2,6 +2,7 @@ export * from './academics';
 export * from './api';
 export * from './attendance';
 export * from './auth';
+export * from './fees';
 export * from './imports';
 export * from './notices';
 export * from './people';

@@ -448,3 +448,140 @@ func (r *Repository) StudentVisibleTo(ctx context.Context, tx pgx.Tx, studentID,
 		studentID, userID).Scan(&ok)
 	return ok, err
 }
+
+// ─── payment modes ───────────────────────────────────────────────────────────
+
+// ListPaymentModes returns the methods available at a branch: that branch's own
+// rows plus the school-wide ones (branch_id IS NULL). A school-wide default with
+// per-branch overrides is the shape every piece of configuration here uses.
+func (r *Repository) ListPaymentModes(ctx context.Context, tx pgx.Tx, branchID *uuid.UUID, activeOnly bool) ([]PaymentMode, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, code, name, branch_id, account_code, requires_reference,
+		       is_online, is_active, sort_order
+		  FROM payment_modes
+		 WHERE (branch_id IS NULL OR $1::uuid IS NULL OR branch_id = $1)
+		   AND (NOT $2 OR is_active)
+		 ORDER BY sort_order, name`, branchID, activeOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []PaymentMode
+	for rows.Next() {
+		var m PaymentMode
+		if err := rows.Scan(&m.ID, &m.Code, &m.Name, &m.BranchID, &m.AccountCode,
+			&m.RequiresReference, &m.IsOnline, &m.IsActive, &m.SortOrder); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (r *Repository) CreatePaymentMode(ctx context.Context, tx pgx.Tx, req PaymentModeRequest) (*PaymentMode, error) {
+	m := PaymentMode{
+		Code: req.Code, Name: req.Name, BranchID: req.BranchID,
+		AccountCode: req.AccountCode, RequiresReference: req.RequiresReference,
+		IsOnline: req.IsOnline, SortOrder: req.SortOrder,
+	}
+	err := tx.QueryRow(ctx, `
+		INSERT INTO payment_modes (code, name, branch_id, account_code, requires_reference, is_online, sort_order)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, is_active`,
+		m.Code, m.Name, m.BranchID, m.AccountCode, m.RequiresReference, m.IsOnline, m.SortOrder,
+	).Scan(&m.ID, &m.IsActive)
+	return &m, err
+}
+
+func (r *Repository) SetPaymentModeActive(ctx context.Context, tx pgx.Tx, id uuid.UUID, active bool) error {
+	tag, err := tx.Exec(ctx,
+		`UPDATE payment_modes SET is_active = $2, updated_at = now() WHERE id = $1`, id, active)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ─── fee settings ────────────────────────────────────────────────────────────
+
+func (r *Repository) Settings(ctx context.Context, tx pgx.Tx, branchID uuid.UUID) (*Settings, error) {
+	var (
+		s     Settings
+		value string
+		cap   *string
+	)
+	err := tx.QueryRow(ctx, `
+		SELECT branch_id, receipt_prefix, receipt_format, receipt_seq_pad, receipt_next_seq,
+		       late_fee_mode, late_fee_value::text, late_fee_cap::text,
+		       allow_part_payment, allow_out_of_order
+		  FROM fee_settings WHERE branch_id = $1`, branchID,
+	).Scan(&s.BranchID, &s.ReceiptPrefix, &s.ReceiptFormat, &s.ReceiptSeqPad, &s.ReceiptNextSeq,
+		&s.LateFeeMode, &value, &cap, &s.AllowPartPayment, &s.AllowOutOfOrder)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.LateFeeValue, err = parse(value); err != nil {
+		return nil, err
+	}
+	if cap != nil {
+		c, err := parse(*cap)
+		if err != nil {
+			return nil, err
+		}
+		s.LateFeeCap = &c
+	}
+	return &s, nil
+}
+
+// EnsureSettings creates the default row for a branch that has none — a branch
+// added after this migration ran, for instance. Screens should never have to
+// handle "not configured yet" as a special case.
+func (r *Repository) EnsureSettings(ctx context.Context, tx pgx.Tx, branchID uuid.UUID) error {
+	_, err := tx.Exec(ctx,
+		`INSERT INTO fee_settings (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING`, branchID)
+	return err
+}
+
+// UpdateSettings applies only the fields present in the request. COALESCE on a
+// nullable parameter means "leave it alone" rather than "set it to null", so a
+// screen can PATCH one switch without resending the whole policy.
+func (r *Repository) UpdateSettings(ctx context.Context, tx pgx.Tx, branchID uuid.UUID, req SettingsRequest) error {
+	var value, cap *string
+	if req.LateFeeValue != nil {
+		v := req.LateFeeValue.String()
+		value = &v
+	}
+	if req.LateFeeCap != nil {
+		v := req.LateFeeCap.String()
+		cap = &v
+	}
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE fee_settings SET
+		    receipt_prefix     = COALESCE($2, receipt_prefix),
+		    receipt_format     = COALESCE($3, receipt_format),
+		    receipt_seq_pad    = COALESCE($4, receipt_seq_pad),
+		    late_fee_mode      = COALESCE($5, late_fee_mode),
+		    late_fee_value     = COALESCE($6::numeric, late_fee_value),
+		    late_fee_cap       = COALESCE($7::numeric, late_fee_cap),
+		    allow_part_payment = COALESCE($8, allow_part_payment),
+		    allow_out_of_order = COALESCE($9, allow_out_of_order),
+		    updated_at = now()
+		 WHERE branch_id = $1`,
+		branchID, req.ReceiptPrefix, req.ReceiptFormat, req.ReceiptSeqPad,
+		req.LateFeeMode, value, cap, req.AllowPartPayment, req.AllowOutOfOrder)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

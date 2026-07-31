@@ -218,3 +218,64 @@ type ConcessionRequest struct {
 	Amount    *ledger.Money `json:"amount"`
 	Percent   *string       `json:"percent"`
 }
+
+// ─── configuration a school edits for itself ─────────────────────────────────
+
+// PaymentMode is how a school takes money. A row, never a hard-coded list: one
+// school accepts cash and cheque only, another adds UPI this year and drops DD
+// next, and neither should need us.
+type PaymentMode struct {
+	ID          uuid.UUID  `json:"id"`
+	Code        string     `json:"code"`
+	Name        string     `json:"name"`
+	BranchID    *uuid.UUID `json:"branch_id,omitempty"`
+	AccountCode string     `json:"account_code"`
+	// Cheque and NEFT need a number recorded; cash does not. The collection form
+	// asks for a reference exactly when the school says it should.
+	RequiresReference bool `json:"requires_reference"`
+	// Online modes are settled by a gateway webhook rather than at a counter, so
+	// the collection screen hides them.
+	IsOnline  bool `json:"is_online"`
+	IsActive  bool `json:"is_active"`
+	SortOrder int  `json:"sort_order"`
+}
+
+type PaymentModeRequest struct {
+	Code              string     `json:"code" binding:"required,min=2,max=32"`
+	Name              string     `json:"name" binding:"required,min=2,max=60"`
+	BranchID          *uuid.UUID `json:"branch_id"`
+	AccountCode       string     `json:"account_code"`
+	RequiresReference bool       `json:"requires_reference"`
+	IsOnline          bool       `json:"is_online"`
+	SortOrder         int        `json:"sort_order"`
+}
+
+// Settings is one branch's fee policy. Every field here is something schools
+// genuinely disagree about, which is why none of it is a constant.
+type Settings struct {
+	BranchID uuid.UUID `json:"branch_id"`
+	// Tokens substituted at issue time: {PREFIX} {SESSION} {BRANCH} {SEQ}.
+	ReceiptPrefix  string `json:"receipt_prefix"`
+	ReceiptFormat  string `json:"receipt_format"`
+	ReceiptSeqPad  int    `json:"receipt_seq_pad"`
+	ReceiptNextSeq int64  `json:"receipt_next_seq"`
+
+	LateFeeMode  string        `json:"late_fee_mode"` // none | flat | per_day | percent
+	LateFeeValue ledger.Money  `json:"late_fee_value"`
+	LateFeeCap   *ledger.Money `json:"late_fee_cap,omitempty"`
+
+	AllowPartPayment bool `json:"allow_part_payment"`
+	AllowOutOfOrder  bool `json:"allow_out_of_order"`
+}
+
+type SettingsRequest struct {
+	BranchID         *uuid.UUID    `json:"branch_id"`
+	ReceiptPrefix    *string       `json:"receipt_prefix"`
+	ReceiptFormat    *string       `json:"receipt_format"`
+	ReceiptSeqPad    *int          `json:"receipt_seq_pad"`
+	LateFeeMode      *string       `json:"late_fee_mode"`
+	LateFeeValue     *ledger.Money `json:"late_fee_value"`
+	LateFeeCap       *ledger.Money `json:"late_fee_cap"`
+	AllowPartPayment *bool         `json:"allow_part_payment"`
+	AllowOutOfOrder  *bool         `json:"allow_out_of_order"`
+}

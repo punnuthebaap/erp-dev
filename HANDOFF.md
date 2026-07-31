@@ -924,7 +924,7 @@ document never claims more than the code does.
 | 1b | Auto-provision logins at admission and staff creation | ✅ landed |
 | 1c | Backfill command for already-admitted people | ✅ landed |
 | 2 | Ledger core (schema + posting service + tests) | ✅ landed |
-| 3 | Fee heads, terms, structures, assignment, concessions | ✅ backend landed; screens pending |
+| 3 | Fee heads, terms, structures, assignment, concessions | ✅ landed (backend + screens) |
 | 4 | Collection, receipts, passbook | pending |
 | 5 | Online payment + idempotent gateway webhook | pending |
 | 6 | Parent surfaces (web + mobile), docs regenerated | pending |
@@ -1264,11 +1264,54 @@ concessions → correct demand → publish → edit refused → double-publish r
 copy to a second branch at +10% = ₹29,700 → parent sees their own child's dues,
 gets **404** on another child, and a teacher gets **403**.
 
-> **Follow-up this created.** With one branch, a school-wide user is not asked
-> which branch to write to. Add a second and they are — correctly — but the web
-> forms still have no branch field, so a multi-branch school would meet the same
-> error that was just fixed. The stage 3 screens must include a branch selector
-> that appears only when the school has more than one.
+### Stage 3 screens — and the dynamic-options rule on the client
+
+`/fees` (structures · terms · heads) and `/fees/[id]` (lines, publish, copy),
+plus one `NAV` entry. **25 API routes** in the module now.
+
+**`<BranchSelect>` closes the follow-up above.** With one branch the server
+resolves the write itself, so the component renders **nothing at all**; it only
+appears once the school genuinely has a choice to make. Rendering it always would
+put a mandatory one-option dropdown in front of most schools; omitting it is what
+produced `branch_id is required for school-wide users`. It lives in
+`components/branch-select.tsx` and every module that writes should use it.
+
+**§11.4 applies to the client too — a hard-coded `<option>` list is the same bug
+as a Go constant.** So the configuration a school edits is fetched, never baked
+into a component:
+
+| Rendered from the API | Never hard-coded |
+|---|---|
+| Fee heads, terms, classes, branches | — |
+| Payment modes (`GET /fees/payment-modes`) | which methods exist, which need a reference, which are online |
+| Fee policy (`GET /fees/settings`) | receipt format, late-fee mode, part payment, out-of-order |
+
+A payment mode also carries **the ledger account it lands in**, so a school adding
+"Paytm QR — Kanke" pointing at its own bank account needs no deploy. `{SEQ}` is
+required in a receipt format, since without it every receipt would carry the same
+number.
+
+An audit of the existing screens found the remaining hard-coded `<option>` lists
+are all **structural** rather than per-school — gender, attendance status, import
+entity, notice audience. Those are closed unions on purpose: backend logic
+branches on them, so they are not configuration. `NoticeCategory` is the one
+worth revisiting if a school asks.
+
+**Money crosses the wire as a string**, and `packages/types/src/fees.ts` exports
+`toPaise` / `fromPaise` / `formatMoney` (Indian digit grouping, which is not
+en-US). Parsing an amount into a JS number would reintroduce float64 error after
+all the care taken in Go.
+
+> ⚠️ **Rule broken and fixed in the next commit.** The six R3 permission codes
+> went into `control/000007` but *not* into the `PermissionCode` union, which
+> §13 requires in the same commit. The UI cannot gate on a permission it does not
+> know about, so `can('fee.read')` would have been a type error the moment a
+> screen used it. Caught by writing the screen.
+
+Verified live: a school added its own payment mode (`PAYTM_QR` → account 1010),
+changed its receipt format to `{PREFIX}/RNC/{SESSION}/{SEQ}` and its late-fee
+policy to ₹50/day capped at ₹2,000 — all through the API, no code change — and a
+format missing `{SEQ}` was refused.
 
 ---
 

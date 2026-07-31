@@ -1,8 +1,11 @@
 import type {
   AdmitRequest,
   ApiErrorBody,
+  AssignFeeRequest,
   AssignSubjectRequest,
   AttendanceSettings,
+  BulkAssignFeeRequest,
+  BulkAssignResult,
   Branch,
   ChangePasswordRequest,
   Class,
@@ -13,6 +16,21 @@ import type {
   CreateNoticeRequest,
   CreateStaffRequest,
   CreateSubjectRequest,
+  ConcessionRequest,
+  CopyStructureRequest,
+  FeeAssignment,
+  FeeDemand,
+  FeeHead,
+  FeeHeadRequest,
+  FeeItemRequest,
+  FeeStructure,
+  FeeStructureRequest,
+  FeeTerm,
+  FeeTermRequest,
+  FeeSettings,
+  FeeSettingsRequest,
+  PaymentMode,
+  PaymentModeRequest,
   Guardian,
   GuardianRequest,
   Holiday,
@@ -245,6 +263,57 @@ export const notices = (c: ApiClient) => ({
   markRead: (id: UUID) => c.post<void>(`/api/v1/notices/${id}/read`),
 });
 
+export const fees = (c: ApiClient) => ({
+  // Configuration. Everything here is data a school edits for itself — heads,
+  // terms and structures are never hard-coded on either side of the wire.
+  listHeads: (includeInactive = false) =>
+    c.get<FeeHead[]>('/api/v1/fees/heads', { query: { all: includeInactive } }),
+  createHead: (body: FeeHeadRequest) => c.post<FeeHead>('/api/v1/fees/heads', body),
+
+  listTerms: (sessionId?: UUID) =>
+    c.get<FeeTerm[]>('/api/v1/fees/terms', { query: { session_id: sessionId } }),
+  createTerm: (body: FeeTermRequest) => c.post<FeeTerm>('/api/v1/fees/terms', body),
+
+  listStructures: (query: { session_id?: UUID; class_id?: UUID } = {}) =>
+    c.get<FeeStructure[]>('/api/v1/fees/structures', { query }),
+  getStructure: (id: UUID) => c.get<FeeStructure>(`/api/v1/fees/structures/${id}`),
+  createStructure: (body: FeeStructureRequest) =>
+    c.post<FeeStructure>('/api/v1/fees/structures', body),
+  updateItems: (id: UUID, items: FeeItemRequest[]) =>
+    c.put<FeeStructure>(`/api/v1/fees/structures/${id}/items`, { items }),
+  /** Irreversible: a published structure's amounts can never be edited again. */
+  publishStructure: (id: UUID) => c.post<FeeStructure>(`/api/v1/fees/structures/${id}/publish`),
+  /** Clone into another branch of the same school, another session, or both. */
+  copyStructure: (id: UUID, body: CopyStructureRequest) =>
+    c.post<FeeStructure>(`/api/v1/fees/structures/${id}/copy`, body),
+
+  // Configuration the UI renders from rather than hard-coding a list.
+  listPaymentModes: (includeInactive = false) =>
+    c.get<PaymentMode[]>('/api/v1/fees/payment-modes', { query: { all: includeInactive } }),
+  createPaymentMode: (body: PaymentModeRequest) =>
+    c.post<PaymentMode>('/api/v1/fees/payment-modes', body),
+  setPaymentModeActive: (id: UUID, isActive: boolean) =>
+    c.patch<void>(`/api/v1/fees/payment-modes/${id}`, { is_active: isActive }),
+
+  settings: (branchId?: UUID) =>
+    c.get<FeeSettings>('/api/v1/fees/settings', { query: { branch_id: branchId } }),
+  updateSettings: (body: FeeSettingsRequest) => c.patch<FeeSettings>('/api/v1/fees/settings', body),
+
+  // Assignment.
+  assign: (body: AssignFeeRequest) => c.post<FeeAssignment>('/api/v1/fees/assign', body),
+  bulkAssign: (body: BulkAssignFeeRequest) =>
+    c.post<BulkAssignResult>('/api/v1/fees/assign/section', body),
+
+  // Per student. Narrowed to 'own' server-side for parents and students.
+  assignment: (studentId: UUID) => c.get<FeeAssignment>(`/api/v1/fees/students/${studentId}`),
+  demand: (studentId: UUID) => c.get<FeeDemand>(`/api/v1/fees/students/${studentId}/demand`),
+
+  addConcession: (studentId: UUID, body: ConcessionRequest) =>
+    c.post<FeeAssignment>(`/api/v1/fees/students/${studentId}/concessions`, body),
+  removeConcession: (studentId: UUID, concessionId: UUID) =>
+    c.delete<void>(`/api/v1/fees/students/${studentId}/concessions/${concessionId}`),
+});
+
 export const notifications = (c: ApiClient) => ({
   list: (limit = 50) => c.get<Notification[]>('/api/v1/notifications', { query: { limit } }),
   unreadCount: () => c.get<{ unread: number }>('/api/v1/notifications/unread-count'),
@@ -265,6 +334,7 @@ export function createApi(c: ApiClient) {
     imports: imports(c),
     attendance: attendance(c),
     calendar: calendar(c),
+    fees: fees(c),
     notices: notices(c),
     notifications: notifications(c),
   };

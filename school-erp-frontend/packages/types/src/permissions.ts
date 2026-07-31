@@ -45,7 +45,18 @@ export type PermissionCode =
   | 'notice.manage'
   // Publishing pushes to every parent's phone and cannot be recalled, so it is
   // not implied by notice.manage.
-  | 'notice.publish';
+  | 'notice.publish'
+  // R3 — fees and the ledger. Four fee permissions rather than one: the person
+  // who takes money at the counter must not be able to change what is owed, and
+  // waiving is giving away the school's money.
+  | 'fee.read'
+  | 'fee.manage'
+  | 'fee.collect'
+  | 'fee.waive'
+  | 'ledger.read'
+  // Posting a manual journal entry bypasses every fee workflow, so it is never
+  // implied by ledger.read and is not granted to the accountant by default.
+  | 'ledger.post';
 
 /**
  * How much the holder can see:

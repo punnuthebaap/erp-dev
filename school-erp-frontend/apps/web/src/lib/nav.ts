@@ -61,6 +61,15 @@ export const NAV: readonly NavItem[] = [
     section: 'Academics',
   },
 
+  // R3. Fees sits in Academics rather than School because the accountant and the
+  // office open it daily, alongside students, not with the once-a-year settings.
+  {
+    href: '/fees',
+    label: 'Fees',
+    permission: 'fee.read',
+    section: 'Academics',
+  },
+
   {
     href: '/calendar',
     label: 'Calendar',

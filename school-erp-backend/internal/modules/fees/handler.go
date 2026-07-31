@@ -25,6 +25,16 @@ func (h *Handler) Routes(g *gin.RouterGroup) {
 	g.GET("/fees/terms", read, h.ListTerms)
 	g.POST("/fees/terms", manage, h.CreateTerm)
 
+	// Configuration the UI renders from rather than hard-coding. Payment modes
+	// and fee policy are read with fee.read so the collection screen can build
+	// its own form from whatever the school has set up.
+	g.GET("/fees/payment-modes", read, h.ListPaymentModes)
+	g.POST("/fees/payment-modes", manage, h.CreatePaymentMode)
+	g.PATCH("/fees/payment-modes/:id", manage, h.SetPaymentModeActive)
+
+	g.GET("/fees/settings", read, h.Settings)
+	g.PATCH("/fees/settings", manage, h.UpdateSettings)
+
 	g.GET("/fees/structures", read, h.ListStructures)
 	g.POST("/fees/structures", manage, h.CreateStructure)
 	g.GET("/fees/structures/:id", read, h.GetStructure)
@@ -246,4 +256,54 @@ func optionalUUID(c *gin.Context, name string) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// ─── configuration handlers ──────────────────────────────────────────────────
+
+func (h *Handler) ListPaymentModes(c *gin.Context) {
+	out, err := h.svc.PaymentModes(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c),
+		c.Query("all") == "true")
+	respond(c, out, err)
+}
+
+func (h *Handler) CreatePaymentMode(c *gin.Context) {
+	var req PaymentModeRequest
+	if !bind(c, &req) {
+		return
+	}
+	out, err := h.svc.CreatePaymentMode(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c), req)
+	created(c, out, err)
+}
+
+func (h *Handler) SetPaymentModeActive(c *gin.Context) {
+	id, ok := pathUUID(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		IsActive bool `json:"is_active"`
+	}
+	if !bind(c, &req) {
+		return
+	}
+	if err := h.svc.SetPaymentModeActive(c.Request.Context(), httpx.Tx(c), id, req.IsActive); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	httpx.NoContent(c)
+}
+
+func (h *Handler) Settings(c *gin.Context) {
+	out, err := h.svc.Settings(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c),
+		optionalUUID(c, "branch_id"))
+	respond(c, out, err)
+}
+
+func (h *Handler) UpdateSettings(c *gin.Context) {
+	var req SettingsRequest
+	if !bind(c, &req) {
+		return
+	}
+	out, err := h.svc.UpdateSettings(c.Request.Context(), httpx.Tx(c), httpx.MustActor(c), req)
+	respond(c, out, err)
 }

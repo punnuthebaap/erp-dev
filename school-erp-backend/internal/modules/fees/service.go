@@ -579,3 +579,94 @@ func (s *Service) Assignment(ctx context.Context, tx pgx.Tx, actor *httpx.Actor,
 	}
 	return out, err
 }
+
+// ─── configuration a school edits for itself ─────────────────────────────────
+
+// PaymentModes lists the methods available at a branch. The collection screen
+// renders whatever comes back rather than a list baked into the UI, so a school
+// adding "Paytm QR" sees it appear without a deploy.
+func (s *Service) PaymentModes(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, includeInactive bool) ([]PaymentMode, error) {
+	return s.repo.ListPaymentModes(ctx, tx, httpx.BranchFilter(actor, "fee.read"), !includeInactive)
+}
+
+func (s *Service) CreatePaymentMode(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req PaymentModeRequest) (*PaymentMode, error) {
+	req.Code = strings.ToUpper(strings.TrimSpace(req.Code))
+	if req.AccountCode == "" {
+		// Cash lands in cash; everything else defaults to the bank. A school with
+		// a separate account per campus overrides this per mode.
+		req.AccountCode = ledger.AccBank
+		if req.Code == "CASH" {
+			req.AccountCode = ledger.AccCash
+		}
+	}
+	// A branch-scoped user can only add a mode for their own branch.
+	if scoped := httpx.BranchFilter(actor, "fee.manage"); scoped != nil {
+		req.BranchID = scoped
+	}
+
+	m, err := s.repo.CreatePaymentMode(ctx, tx, req)
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			return nil, httpx.NewError(http.StatusConflict, "code_taken",
+				"A payment mode with this code already exists here")
+		}
+		return nil, err
+	}
+	return m, nil
+}
+
+func (s *Service) SetPaymentModeActive(ctx context.Context, tx pgx.Tx, id uuid.UUID, active bool) error {
+	if err := s.repo.SetPaymentModeActive(ctx, tx, id, active); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return httpx.ErrNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+// Settings returns one branch's fee policy, creating the default row if the
+// branch predates the settings table. No screen should have to render a
+// "not configured" state for something that has a sensible default.
+func (s *Service) Settings(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, branchID *uuid.UUID) (*Settings, error) {
+	id, err := httpx.ResolveWriteBranch(ctx, tx, actor, branchID, "fee.read")
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.EnsureSettings(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	return s.repo.Settings(ctx, tx, id)
+}
+
+func (s *Service) UpdateSettings(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req SettingsRequest) (*Settings, error) {
+	id, err := httpx.ResolveWriteBranch(ctx, tx, actor, req.BranchID, "fee.manage")
+	if err != nil {
+		return nil, err
+	}
+	if req.LateFeeMode != nil {
+		switch *req.LateFeeMode {
+		case "none", "flat", "per_day", "percent":
+		default:
+			return nil, httpx.Invalid("late_fee_mode must be none, flat, per_day or percent",
+				map[string]string{"late_fee_mode": "invalid"})
+		}
+	}
+	if req.ReceiptFormat != nil && !strings.Contains(*req.ReceiptFormat, "{SEQ}") {
+		// Without the sequence token every receipt would carry the same number,
+		// which is worse than an ugly format.
+		return nil, httpx.Invalid("The receipt format must contain {SEQ}",
+			map[string]string{"receipt_format": "missing_seq"})
+	}
+
+	if err := s.repo.EnsureSettings(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	if err := s.repo.UpdateSettings(ctx, tx, id, req); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, httpx.ErrNotFound
+		}
+		return nil, err
+	}
+	return s.repo.Settings(ctx, tx, id)
+}
