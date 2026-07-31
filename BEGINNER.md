@@ -843,6 +843,103 @@ SELECT receipt_no, receipt_date, amount, mode_name, status FROM fee_payments
 
 ---
 
+## 8.7 Paying online, and why webhooks are the tricky part
+
+A parent taps *Pay*, lands on a payment page, and money moves. The awkward part
+is not the paying — it is being *told* about it.
+
+When the payment succeeds, the parent is on the gateway's website, not ours.
+Their phone might die, or they might close the tab. So the gateway also tells our
+server directly, by POSTing to a URL the school configured. That message is
+called a **webhook**, and two things about it are unlike every other request in
+this system.
+
+### Nobody is logged in
+
+Every other request carries a token that says who is asking and which school they
+belong to. A webhook carries nothing — it comes from a machine at Razorpay, not
+from a person.
+
+So the school is named in the URL itself:
+
+```
+POST /api/v1/webhooks/payments/manual/dps-ranchi
+                                 ^provider ^school
+```
+
+But that name is **not** trusted. Anyone can type a URL. What proves the message
+is genuine is a **signature**: the gateway and the school share a secret, the
+gateway signs the exact bytes of its message with it, and we recompute the same
+signature and compare. Only the real gateway can produce a matching one.
+
+This is why naming another school in the URL achieves nothing — that school has a
+different secret, so the signature fails. Verified: a genuinely signed message for
+one school, re-sent to another school's URL, was refused and nothing was written.
+
+Two smaller consequences worth knowing:
+
+- The signature covers the **raw bytes**. We check it *before* reading the
+  message, because reading first would mean acting on numbers an attacker chose.
+- A gateway with no secret set is **refused**, not waved through. A half-finished
+  setup would otherwise be an address on the public internet where anyone can
+  post fake payments.
+
+### The same message arrives more than once
+
+Gateways retry if our reply is slow, and some send every message at least twice
+by design. If each delivery created a receipt, a parent who paid ₹15,000 once
+would have three receipts and appear to have paid ₹45,000.
+
+So there are two separate guards, because there are two different kinds of
+repeat:
+
+| What repeats | How it is stopped |
+|---|---|
+| the *same message* sent again | the gateway's event id is unique in our table — the second insert simply fails |
+| *two different messages* about the same payment | the payment id is unique on the receipt |
+
+Both are enforced by the database, not by our code checking first. Two copies can
+arrive at two servers in the very same instant, and only the database can settle
+who wins.
+
+Verified: one payment, three deliveries, **one receipt**.
+
+### Online money is not a special kind of money
+
+Once a webhook is verified, it calls the *same function* the fee counter uses.
+The receipt is numbered from the school's own format, settles the oldest
+instalment first, posts to the same ledger, and can be cancelled the same way.
+The only differences are the payment method on it and that nobody was standing at
+a desk.
+
+### Everything is written down, including refusals
+
+`payment_webhook_events` records every delivery — the accepted ones *and* the
+rejected ones. This is deliberate. When a parent insists they paid and no receipt
+exists, that table is the only place with an answer: the message never arrived,
+or it arrived and the signature failed (usually because a key was rotated on one
+side only).
+
+You can see it at **Online payment** in the sidebar, or:
+
+```sql
+SET search_path TO school_dps_ranchi, public;
+SELECT received_at, provider, event_type, signature_ok, status, error
+  FROM payment_webhook_events ORDER BY received_at DESC LIMIT 20;
+```
+
+### Adding a different gateway
+
+Supporting a new provider is a single Go file — the rest of the system does not
+change. This build ships **Razorpay** and **Manual** (for a school using its own
+bank's payment link, or for trying the whole flow before merchant credentials
+exist). Name one we do not support and the error says so, and lists what we do:
+
+> This build does not support "cashfree". Supported: manual, razorpay
+
+
+---
+
 ## 9. How the application works, screen by screen
 
 ### The login screen — `/login`

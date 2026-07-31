@@ -23,6 +23,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/imports"
 	"github.com/school-erp/backend/internal/modules/ledger"
 	"github.com/school-erp/backend/internal/modules/notice"
+	"github.com/school-erp/backend/internal/modules/payments"
 	"github.com/school-erp/backend/internal/modules/rbac"
 	"github.com/school-erp/backend/internal/modules/session"
 	"github.com/school-erp/backend/internal/modules/staff"
@@ -117,6 +118,11 @@ func main() {
 
 	feesSvc := fees.NewService(fees.NewRepository()).WithLedger(ledgerSvc)
 
+	// R3 stage 5. Online payment does not settle money itself — a verified
+	// webhook calls the same feesSvc.Collect the counter uses, so an online
+	// receipt is numbered, allocated and posted exactly like a cash one.
+	paymentsSvc := payments.NewService(payments.NewRepository(), feesSvc, cfg.App.PublicURL)
+
 	noticeSvc := notice.NewService(notice.NewRepository(), noticeQueue{jobs})
 
 	engine := router.New(router.Deps{
@@ -136,6 +142,7 @@ func main() {
 		AttendanceHandler: attendance.NewHandler(attendanceSvc),
 		FeesHandler:       fees.NewHandler(feesSvc),
 		NoticeHandler:     notice.NewHandler(noticeSvc),
+		PaymentsHandler:   payments.NewHandler(paymentsSvc, resolver, log),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

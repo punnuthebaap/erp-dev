@@ -1424,6 +1424,121 @@ them) and from the account's own `allow_part_payment` / `allow_out_of_order`.
 
 ---
 
+### Stage 5 — online payment, and the webhook that has no token
+
+`tenant/000015_online_payment.up.sql` plus `internal/modules/payments/`.
+
+**Settlement is not reimplemented.** A verified webhook ends by calling
+`fees.Collect` — the same function the counter uses — so an online receipt is
+numbered from the branch's own format, allocated oldest-first, checked against
+the same policy switches, posted to the ledger and cancellable exactly like a
+cash one. A second settlement path would be a second set of rules to keep in
+step, and they would drift the first time one was changed. The dependency runs
+one way through a one-method `Collector` interface: fees knows nothing about
+gateways.
+
+**Two things are genuinely different about a webhook**, and everything else
+follows from them:
+
+1. **Nobody is authenticated.** There is no token to read a tenant off. The
+   school is named in the URL — `/api/v1/webhooks/payments/:provider/:school` —
+   because that is what a gateway dashboard is configured with. The slug is *not*
+   treated as proof: it selects whose secrets to check, and an HMAC against **that
+   school's own** webhook secret decides. `ResolveBySlug` was added to the tenant
+   resolver for this one caller, and the route opens its own tenant transaction
+   because the auth middleware chain starts from an actor that does not exist here.
+2. **The same event arrives more than once.** Every gateway retries on a slow
+   response and several deliver at-least-once by design.
+
+**Idempotency is two keys, not one**, because there are two distinct duplications:
+
+| Duplication | Key | Where |
+|---|---|---|
+| the same event redelivered | `UNIQUE (provider, event_id)` | `payment_webhook_events` |
+| two *different* events about one payment | `provider:payment_id` | `fee_payments.idempotency_key` |
+
+Both are unique indexes rather than check-then-insert, because two deliveries can
+land on two API replicas in the same instant and no amount of application-side
+checking resolves that race.
+
+**Adding a gateway is a Go file, not a migration.** `Provider` is an interface
+with a registry; `provider` is `text` with no CHECK, so a school naming one this
+build has not implemented gets *"This build does not support "cashfree".
+Supported: manual, razorpay"* rather than a constraint violation. Razorpay is
+implemented (HMAC-SHA256 over the raw body, `X-Razorpay-Signature`) and `manual`
+is a real implementation, not a test double — it is for schools on a bank's
+hosted page, and it verifies and refuses exactly like the others. There is no
+"skip verification in development" flag, because that is precisely the kind of
+flag that reaches production.
+
+**Design notes worth keeping:**
+
+- **Verify before parsing.** The signature covers raw bytes; parsing first means
+  acting on numbers an attacker chose. The handler reads `io.LimitReader` raw
+  body, never a bound struct — re-serialising reorders JSON keys and invalidates
+  the signature.
+- **`hmac.Equal`, not `==`.** An early-returning comparison leaks, by timing, how
+  much of a guessed signature was right. This is a public unauthenticated
+  endpoint; it is the one that gets probed.
+- **Almost everything answers 200.** A bad signature, an unknown order, an event
+  type we ignore — all recorded and acknowledged. A gateway retrying forever on
+  something we will never accept is a self-inflicted outage. Only a genuine
+  failure returns 500, and the rollback discards the event row so the retry is
+  not mistaken for a duplicate.
+- **Rejected deliveries are recorded.** `payment_webhook_events` is append-only
+  and keeps refusals, because "the gateway says it delivered and we have no
+  payment" is answerable nowhere else. Two forged deliveries with identical
+  bodies collapse to one row by design — same evidence.
+- **The order is written before the parent leaves.** A webhook for a payment we
+  had never heard of is unattributable, and that is the message that arrives at
+  2am. With the row present, an unknown order is a fact worth alerting on.
+- **Secrets are never selected into the read model.** `gatewayCols` returns
+  `key_secret <> ''` as `has_secret`, not the value. There is no response field
+  to leak even if someone later adds one.
+- **A gateway cannot be switched on without a webhook secret** — that would be a
+  public endpoint that cannot tell a real payment from a forged one.
+- **A partial capture is honoured**, not the amount asked for: billing the
+  intended figure would credit money nobody received. It also drops any
+  pre-chosen allocation, since a split against the full amount no longer adds up.
+
+`APP_PUBLIC_URL` was added to config, and the webhook URL is generated for the
+school rather than left to an admin — a typo in the slug produces a signature
+failure that is very hard to diagnose from a gateway's end.
+
+**Verified end to end against the running stack, then cleaned up:**
+
+| Check | Result |
+|---|---|
+| no signature / wrong signature / tampered body | `invalid_signature` ×3 |
+| unknown school slug | `ignored` — same shape as a refusal, so customers cannot be enumerated |
+| genuine delivery | `settled`, receipt `RCP/2026-27/00001` |
+| same event ×2 more | `duplicate`, **still one receipt** |
+| different event, same `payment_id` | `already_settled`, returns the original receipt |
+| ledger | DR 1010 Bank 14,670.37 / CR 1100 Receivable 14,670.37 |
+| unknown order | `unmatched_order`, logged `failed` for someone to look at |
+| `refund.created` | `ignored` |
+| provider with no gateway | `not_configured` |
+| provider not in this build | `unsupported_provider` |
+| activating with no webhook secret | refused |
+| **school A's signed payload replayed at school B's URL** | **`invalid_signature`, nothing written in B** |
+
+That last row is the one that matters: the slug in the URL grants nothing.
+
+**Screen:** `/fees/online` (gateway setup + the callback log), with its `NAV`
+entry. The provider dropdown is fetched, so a gateway added in Go appears with no
+client release.
+
+> **Not verified, and honestly flagged.** Razorpay's *signature and parsing* are
+> unit-tested against payloads in their documented shape, but no delivery from
+> Razorpay's actual servers has been seen — that needs merchant credentials this
+> project does not have. The end-to-end run above used the `manual` provider,
+> which exercises the identical path: same verification, same registry, same
+> settlement, same idempotency. What is untested is only whether Razorpay's live
+> payload matches its documentation.
+
+
+---
+
 ## 12. Local development setup
 
 ### Already present on this machine
@@ -1602,16 +1717,11 @@ Under memory pressure `go build` can also die with
 
 ## 13. Where to resume
 
-**Immediate next step: R3 stage 5 — online payment.** Stages 0–4 are done: CI,
-login provisioning, the ledger, fees as configuration, and invoicing/collection
-/receipts/passbook. What is left in R3:
+**Immediate next step: R3 stage 6 — parent surfaces.** Stages 0–5 are done: CI,
+login provisioning, the ledger, fees as configuration, invoicing/collection/
+receipts/passbook, and online payment with a verified idempotent webhook. What is
+left in R3:
 
-- **Stage 5 — online payment.** A gateway webhook on the `public` route group,
-  resolving the tenant *from the payload, not from a token* (there is no token on
-  a webhook). `fee_payments.idempotency_key` and `Collect`s replay-the-receipt
-  path already exist for exactly this — a gateway redelivering the same event
-  must credit the money once. The `ONLINE` payment mode is already seeded and
-  already hidden from the counter screen.
 - **Stage 6 — parent surfaces** on web and mobile, then regenerate `HANDOFF.md`,
   `HANDOFF.html` (stale since R2 — it needs a generator script so it stops being
   hand-maintained) and `BEGINNER.md`.

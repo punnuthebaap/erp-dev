@@ -5,6 +5,7 @@ export * from './auth';
 export * from './fees';
 export * from './imports';
 export * from './notices';
+export * from './payments';
 export * from './people';
 export * from './permissions';
 export * from './tenant';

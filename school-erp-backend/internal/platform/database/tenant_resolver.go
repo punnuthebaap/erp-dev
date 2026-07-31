@@ -68,6 +68,47 @@ func (r *TenantResolver) Resolve(ctx context.Context, id uuid.UUID) (Tenant, *pg
 	return t, pool, nil
 }
 
+// ResolveBySlug is the same as Resolve but keyed on the public slug.
+//
+// It exists for one caller: the payment webhook. A gateway posts to a URL it was
+// configured with and carries no token, so there is no actor to read a tenant id
+// off — the slug in the URL is the only thing identifying the school. That is
+// not treated as proof of anything: the request is then authenticated by an HMAC
+// against *that school's own* webhook secret, so naming another school's slug
+// simply fails the signature.
+//
+// Deliberately not cached by slug. Slug lookups happen only on webhooks, and a
+// second cache keyed differently would be a second thing to invalidate when a
+// school is renamed or suspended.
+func (r *TenantResolver) ResolveBySlug(ctx context.Context, slug string) (Tenant, *pgxpool.Pool, error) {
+	var (
+		t   Tenant
+		dsn *string
+	)
+	err := r.cluster.Primary().QueryRow(ctx, `
+		SELECT id, name, slug, schema_name, dsn, status
+		  FROM control.tenants
+		 WHERE slug = $1`, slug,
+	).Scan(&t.ID, &t.Name, &t.Slug, &t.SchemaName, &dsn, &t.Status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Tenant{}, nil, ErrTenantNotFound
+	}
+	if err != nil {
+		return Tenant{}, nil, err
+	}
+	if dsn != nil {
+		t.DSN = *dsn
+	}
+	if t.Status != "active" {
+		return Tenant{}, nil, ErrTenantInactive
+	}
+	pool, err := r.cluster.PoolFor(ctx, t.DSN, r.maxConns, r.minConns)
+	if err != nil {
+		return Tenant{}, nil, err
+	}
+	return t, pool, nil
+}
+
 func (r *TenantResolver) lookup(ctx context.Context, id uuid.UUID) (Tenant, error) {
 	r.mu.RLock()
 	if c, ok := r.seen[id]; ok && time.Now().Before(c.exp) {

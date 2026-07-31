@@ -84,6 +84,14 @@ export const NAV: readonly NavItem[] = [
     permission: 'fee.read',
     section: 'Academics',
   },
+  // Gateway setup is a once-a-year School task, not a daily one, and it is gated
+  // on fee.manage because it decides where the school's money lands.
+  {
+    href: '/fees/online',
+    label: 'Online payment',
+    permission: 'fee.manage',
+    section: 'School',
+  },
 
   {
     href: '/calendar',

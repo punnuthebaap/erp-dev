@@ -38,6 +38,13 @@ import type {
   CollectRequest,
   DuesReport,
   DayBook,
+  PaymentProvider,
+  PaymentGateway,
+  PaymentGatewayRequest,
+  PaymentOrder,
+  Checkout,
+  CreateOrderRequest,
+  WebhookEvent,
   PaymentMode,
   PaymentModeRequest,
   Guardian,
@@ -357,6 +364,27 @@ export const fees = (c: ApiClient) => ({
     c.get<DayBook>('/api/v1/fees/daybook', { query }),
 });
 
+export const payments = (c: ApiClient) => ({
+  // What this build can actually verify. Rendered into the provider dropdown,
+  // so a gateway added on the server appears without a client release.
+  providers: () => c.get<PaymentProvider[]>('/api/v1/payments/providers'),
+
+  gateways: () => c.get<PaymentGateway[]>('/api/v1/payments/gateways'),
+  saveGateway: (body: PaymentGatewayRequest) =>
+    c.put<PaymentGateway>('/api/v1/payments/gateways', body),
+
+  // The delivery log, refusals included — the only thing that can answer
+  // "the gateway says it delivered and we have no payment".
+  webhookEvents: (problemsOnly = false) =>
+    c.get<WebhookEvent[]>('/api/v1/payments/webhook-events', {
+      query: { problems: problemsOnly || undefined },
+    }),
+
+  createOrder: (body: CreateOrderRequest) => c.post<Checkout>('/api/v1/payments/orders', body),
+  orders: (studentId: UUID) =>
+    c.get<PaymentOrder[]>(`/api/v1/payments/students/${studentId}/orders`),
+});
+
 export const notifications = (c: ApiClient) => ({
   list: (limit = 50) => c.get<Notification[]>('/api/v1/notifications', { query: { limit } }),
   unreadCount: () => c.get<{ unread: number }>('/api/v1/notifications/unread-count'),
@@ -378,6 +406,7 @@ export function createApi(c: ApiClient) {
     attendance: attendance(c),
     calendar: calendar(c),
     fees: fees(c),
+    payments: payments(c),
     notices: notices(c),
     notifications: notifications(c),
   };

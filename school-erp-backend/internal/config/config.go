@@ -25,6 +25,14 @@ type App struct {
 	Name     string
 	LogLevel string
 
+	// PublicURL is this API as the outside world reaches it — the origin a
+	// payment gateway posts a webhook to. It cannot be derived from a request:
+	// behind a load balancer the Host header is whatever the caller sent, and a
+	// webhook URL assembled from a forged one would be pasted into a school's
+	// gateway dashboard. Empty simply omits the suggested URL rather than
+	// guessing it.
+	PublicURL string
+
 	// TrustedProxies are the CIDRs whose X-Forwarded-For header we believe.
 	// Empty means trust nothing: ClientIP falls back to the socket's remote
 	// address, which cannot be spoofed. This must be narrowed to the actual
@@ -79,6 +87,7 @@ func Load() (*Config, error) {
 			Port:           env("APP_PORT", "8080"),
 			Name:           env("APP_NAME", "school-erp"),
 			LogLevel:       env("LOG_LEVEL", "info"),
+			PublicURL:      strings.TrimRight(env("APP_PUBLIC_URL", ""), "/"),
 			TrustedProxies: envList("TRUSTED_PROXIES"),
 		},
 		DB: DB{

@@ -16,6 +16,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/fees"
 	"github.com/school-erp/backend/internal/modules/imports"
 	"github.com/school-erp/backend/internal/modules/notice"
+	"github.com/school-erp/backend/internal/modules/payments"
 	"github.com/school-erp/backend/internal/modules/session"
 	"github.com/school-erp/backend/internal/modules/staff"
 	"github.com/school-erp/backend/internal/modules/student"
@@ -38,6 +39,7 @@ type Deps struct {
 	AttendanceHandler *attendance.Handler
 	FeesHandler       *fees.Handler
 	NoticeHandler     *notice.Handler
+	PaymentsHandler   *payments.Handler
 
 	Health func() error
 }
@@ -112,6 +114,14 @@ func New(d Deps) *gin.Engine {
 
 	// R3.
 	d.FeesHandler.Routes(tenantScoped)
+	d.PaymentsHandler.Routes(tenantScoped)
+
+	// The gateway callback is the only route that opens a tenant transaction
+	// without an authenticated user — a webhook carries no token. It resolves the
+	// school from the URL slug and proves the caller with an HMAC against that
+	// school's own secret, so it does its own middleware rather than reusing the
+	// chain above.
+	d.PaymentsHandler.PublicRoutes(public)
 
 	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, httpx.ErrNotFound) })
 	return r
