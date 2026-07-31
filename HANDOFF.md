@@ -923,7 +923,7 @@ document never claims more than the code does.
 | 1a | Per-tenant login identifiers + optional `school_code` | ✅ landed |
 | 1b | Auto-provision logins at admission and staff creation | ✅ landed |
 | 1c | Backfill command for already-admitted people | ✅ landed |
-| 2 | Ledger core (schema + posting service + tests) | pending |
+| 2 | Ledger core (schema + posting service + tests) | ✅ landed |
 | 3 | Fee heads, structures, per-student assignment | pending |
 | 4 | Collection, receipts, passbook | pending |
 | 5 | Online payment + idempotent gateway webhook | pending |
@@ -1045,6 +1045,63 @@ carries a one-time password → parent signs in with it → changes it → row b
 one-time password is rejected. Backfill, re-run idempotency (0 new rows, no
 duplicate links) and the conflict path were each checked separately, and
 `cmd/seed` plus all seven demo logins still work.
+
+**Stage 2 — the double-entry ledger** (`tenant/000010_ledger`,
+`internal/modules/ledger`). No HTTP surface yet; it is the substrate the fee
+modules post through, and permissions land with the endpoints in stage 4.
+
+Three tables: `ledger_accounts` (chart of accounts, school-wide — "Fee Income"
+is one account and *which branch earned it* is a property of the posting),
+`ledger_transactions` (the header, so "balanced" has something to be a property
+of), and `ledger_entries` (the lines).
+
+**Every invariant is in the database, not in Go.** Application code can be
+bypassed by a migration, a fix-up script, a future module, or a person with psql
+at 2am during a fee deadline. A ledger that only balances when the Go layer is
+involved does not balance.
+
+| # | Invariant | Mechanism |
+|---|---|---|
+| 1 | Every transaction balances | `CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED`, fired at COMMIT |
+| 2 | At least two lines | same trigger — one line is value appearing from nowhere |
+| 3 | No UPDATE, no DELETE | `BEFORE UPDATE OR DELETE` trigger |
+| 4 | No TRUNCATE | `BEFORE TRUNCATE` statement trigger |
+| 5 | Exactly one side per line | CHECK constraint |
+| 6 | No negative amounts | CHECK constraint |
+| 7 | Line branch/date match the header | `BEFORE INSERT` trigger overwrites them |
+| 8 | A transaction is reversed at most once | partial unique index on `reverses_id` |
+
+The balance trigger **must** be deferred: the lines of a balanced transaction are
+inserted one at a time, so after the first one the transaction is necessarily
+unbalanced. Checking per statement would make posting impossible.
+
+> **Invariant 4 was found by trying to clean up test rows.** Append-only worked,
+> so `DELETE` was refused — then `TRUNCATE` succeeded, because `TRUNCATE` is not
+> a `DELETE` and never fires a row-level trigger. Revoking the privilege is the
+> other half of the answer, but a statement-level trigger is the half that
+> travels with the schema.
+
+**Money is `Money`, an int64 of paise** (`internal/modules/ledger/money.go`).
+`float64` cannot represent 0.1, so ₹0.10 + ₹0.20 is not ₹0.30. It crosses the
+database boundary as **text** (`numeric(14,2)::text`, and `$n::numeric` on the
+way in) rather than as a driver-decoded float, and the JSON boundary as a
+**string**, because JavaScript numbers are float64 and would reintroduce the
+error in the browser after all the care taken in Go. Parsing rejects more than
+two decimal places rather than rounding — silently turning ₹10.005 into ₹10.01
+is how a total stops matching the sum of its lines.
+
+Corrections are **reversing transactions**, never edits, and are dated today
+rather than back-dated: a correction made in August to a July mistake happened in
+August, and back-dating would silently change a period already reported on.
+
+Concessions post to an **expense** account rather than reducing the invoice.
+Netting them off hides what the school gave away, which is exactly the number a
+principal wants at year end.
+
+**29 tests** across money, posting validation and account signing — including
+that a one-paisa imbalance is rejected as hard as a one-lakh one, and that a
+hundred instalments of ₹333.33 total exactly ₹33,333.00. All eight database
+invariants were then attacked directly in psql, since Go tests cannot prove them.
 
 ---
 

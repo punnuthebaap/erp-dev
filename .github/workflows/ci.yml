@@ -37,6 +37,19 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
 
+      - name: Formatting
+        # `gofmt -l` prints files that need formatting and still exits 0, so the
+        # output has to be turned into the failure. The frontend half of this
+        # workflow checked formatting from day one; Go did not, and unformatted
+        # code reached main between the two.
+        run: |
+          unformatted="$(gofmt -l ./cmd ./internal ./pkg)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+
       - name: Build
         run: go build ./...
 
