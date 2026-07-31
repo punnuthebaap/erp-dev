@@ -55,6 +55,30 @@ func (h *Handler) Routes(g *gin.RouterGroup) {
 	// Waiving is its own permission: it is giving away the school's money.
 	g.POST("/fees/students/:id/concessions", waive, h.AddConcession)
 	g.DELETE("/fees/students/:id/concessions/:cid", waive, h.RemoveConcession)
+
+	// ─── stage 4: invoicing and collection ───────────────────────────────────
+	//
+	// Raising a bill is fee.manage — it is a decision about what a school
+	// charges. Taking money is fee.collect, which the accountant and the front
+	// desk hold and which deliberately does NOT include manage: the person at the
+	// counter should not be able to change what is owed.
+	collect := middleware.RequirePermission("fee.collect")
+
+	g.POST("/fees/invoices/generate", manage, h.GenerateInvoices)
+	g.GET("/fees/invoices/:id", read, h.Invoice)
+	g.POST("/fees/invoices/:id/cancel", manage, h.CancelInvoice)
+
+	g.POST("/fees/collect", collect, h.Collect)
+	g.GET("/fees/receipts/:id", read, h.Receipt)
+	// Voiding a receipt reverses money that has already been taken, so it sits
+	// with collection rather than with reads.
+	g.POST("/fees/receipts/:id/cancel", collect, h.CancelPayment)
+
+	// The three screens the money side is actually used through.
+	g.GET("/fees/students/:id/account", read, h.Account)
+	g.GET("/fees/students/:id/passbook", read, h.Passbook)
+	g.GET("/fees/dues", read, h.Dues)
+	g.GET("/fees/daybook", read, h.DayBook)
 }
 
 func (h *Handler) ListHeads(c *gin.Context) {

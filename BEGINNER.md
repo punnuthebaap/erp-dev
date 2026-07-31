@@ -756,6 +756,93 @@ SELECT receipt_format, late_fee_mode, allow_part_payment FROM fee_settings;
 
 ---
 
+## 8.6 What happens when money actually moves
+
+Sections 8.5 covered the *plan*. This is the *money*, and the two are kept apart
+on purpose: a school edits next year's fee structure in March, and that must not
+change what anybody has already been billed.
+
+Three things happen, in order.
+
+**1. An invoice is raised.** Someone in the office picks an instalment and clicks
+*Raise invoices* on `/fees/dues`. Every student on a published plan gets one
+invoice for that term, with the amounts **frozen** — the head names, the amounts,
+even which accounting bucket each head belongs to are copied onto the invoice.
+Rename "Tuition Fee" to "Academic Fee" in November and April's bill still says
+what it said in April.
+
+Running it twice is safe. The second run reports *skipped*, not a second bill —
+the database itself refuses a second live invoice for the same student and term.
+There is a **Dry run** button that tells you what would happen and writes nothing.
+
+**2. Money is taken.** `/fees/collect` — find the student, pick a method, type an
+amount. The screen builds itself from the school's own settings: the methods come
+from your `payment_modes` rows, the reference box appears only for methods you
+said need one, and if your school does not allow part payments the screen says so
+and the server refuses one.
+
+By default a payment settles the **oldest instalment first**. That is not a
+preference — if ₹15,000 could land on Term 3 while Term 1 sat unpaid, "who is
+behind on fees" would stop being answerable. You can override it per payment when
+a parent asks for something specific.
+
+Pay more than is owed and the extra becomes an **advance** — money the school is
+holding, not money it has earned. This matters more than it sounds: a school that
+counts March prepayments as this year's income overstates its own results.
+
+**3. It is recorded in the ledger.** Every one of the above writes a
+double-entry: two sides that must sum to the same number, checked by the database
+before it will accept the transaction.
+
+You can see the whole thing for one student at `/fees/passbook/<id>` — charges,
+payments, and the running balance. A negative balance means the school owes
+*them*, i.e. it is holding an advance.
+
+That passbook is not assembled from invoices and receipts. It is read straight
+out of the ledger. That is the whole reason the ledger exists: the passbook, the
+dues register and (later) the money-map report are three windows onto **one**
+table, so they cannot disagree with each other.
+
+### Mistakes are corrected, never erased
+
+Try deleting a receipt and the database will stop you — collect one first, since
+a guard that fires per row has nothing to fire on when the table is empty:
+
+```sql
+SET search_path TO school_dps_ranchi, public;
+DELETE FROM fee_payments;
+-- ERROR: fee_payments is append-only: cancel the record instead of deleting it,
+--        so the correction stays on the audit trail
+```
+
+To undo a receipt you **cancel** it. That posts an equal-and-opposite entry, and
+both the original and the reversal stay visible forever. A parent is holding a
+printout with a number on it; a receipt that quietly vanishes, or a gap in a
+numbered sequence, is exactly what an auditor reads as concealment.
+
+The same rule applies to the ledger underneath, and it is enforced by the
+database rather than by the program — because program code can be bypassed by a
+script, and a school's financial record should not depend on everyone
+remembering the rules.
+
+### Receipt numbers
+
+Each **branch** counts its own, because campuses are audited separately. The
+format is yours: `RCP/{SESSION}/{SEQ}`, `DPS/RNC/{SESSION}/{SEQ}`, or just
+`{SEQ}`. The only requirement is that it contains `{SEQ}` — without it every
+receipt would carry the same number.
+
+Two clerks collecting at the same instant cannot get the same number: the counter
+is incremented and read in one locked step, so the second clerk waits rather than
+duplicating.
+
+```sql
+SELECT receipt_no, receipt_date, amount, mode_name, status FROM fee_payments
+ ORDER BY created_at DESC LIMIT 10;
+```
+
+---
+
 ## 9. How the application works, screen by screen
 
 ### The login screen — `/login`

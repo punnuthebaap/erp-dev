@@ -1315,6 +1315,115 @@ format missing `{SEQ}` was refused.
 
 ---
 
+### Stage 4 — invoicing, collection, receipts and passbook
+
+Stage 3 answered *what does this child owe* as data. Stage 4 makes it money:
+`tenant/000014_fee_collection.up.sql` plus `collect*.go` in the fees module.
+
+**Everything posts through `ledger.Service.Post`.** Nothing writes
+`ledger_entries`, and nothing edits a posting afterwards — a correction is a
+cancellation that posts a reversal, so the mistake and its fix both stay on a
+record a parent may already hold a printout of. This is the wiring that finally
+makes the R2 ledger load-bearing: `cmd/api/main.go` now constructs
+`ledger.NewService(...)` and hands it to fees via `WithLedger`.
+
+**The two postings.** An invoice books what is owed and, separately, what the
+school chose to give away:
+
+```
+DR  1100 Fee Receivable    net          DR  <mode account>   amount
+DR  5000 Fee Concession    concession       CR 1100 Receivable  allocated
+    CR 4000 / 2100 …       gross            CR 2000 In Advance  advance
+```
+
+Concession is a **debit to an expense account**, not a smaller credit to income,
+because "what did this school give away this year, and to whom" is a question the
+owner asks every year and a netted-down income figure cannot answer. Verified
+live on a ₹17,000 bill: receivable 14,670.37 + concession 2,329.63 = income
+15,000.00 + security deposit 2,000.00, and the ₹2,000 caution deposit credited
+**2100, never income** — a refundable head is money held, not earned.
+
+The **advance** line is the other half of that discipline. An unallocated
+remainder is a liability with cash attached, not revenue; without it a school
+reads next March's prepayments as this year's income.
+
+**Six invariants the database enforces, not Go** (app code can be bypassed by a
+script or a psql session at 11pm):
+
+| Guard | What it refuses |
+|---|---|
+| `fee_invoices_live_uniq` (partial) | a second live invoice for the same (assignment, term) — this *is* the idempotency |
+| `fee_alloc_not_over_trg` (deferred constraint trigger) | allocating more to an invoice than it is for |
+| `fee_*_no_delete` | deleting a receipt, invoice or allocation |
+| `fee_*_no_truncate` | the TRUNCATE that bypasses `BEFORE DELETE` — the stage-2 lesson, applied |
+| `fee_invoices_net_chk` | `net <> gross - concession` |
+| `fee_payments_receipt_uniq` | a duplicate receipt number **within a branch** |
+
+Proved by bypassing the API entirely: `DELETE FROM fee_payments` and
+`TRUNCATE` were both refused, and a hand-written over-allocation raised
+*"invoice … would be over-paid: allocated 999999.00, invoice is for 4314.81"*.
+
+**Generation is idempotent and dry-runnable.** `POST /fees/invoices/generate`
+scopes down from branch → class → section → one student. A second run over the
+same scope reports `skipped`, not a double bill. A student on an **unpublished**
+structure is refused individually and named in the response, so one draft plan
+cannot block a school's April billing.
+
+**Receipt numbers come from the branch's own format**, consumed atomically:
+
+```sql
+UPDATE fee_settings SET receipt_next_seq = receipt_next_seq + 1
+ WHERE branch_id = $1 RETURNING receipt_next_seq - 1
+```
+
+The row lock serialises two clerks collecting in the same instant. A
+SELECT-then-UPDATE would hand both receipt 42 and fail the second *after* the
+parent had paid.
+
+**Allocation is pure and tested** (`collect.go`, 26 tests). Oldest instalment
+first — not a preference but the only rule that keeps a dues report meaningful —
+with explicit allocation available for "this is for the bus, not the tuition".
+Both paths are bounded by the same two policy switches, or the policy would apply
+to the easy path and be bypassable on the hard one.
+
+**The passbook is a query over `ledger_entries`**, not a merge of invoices and
+receipts. That is the point of the ledger: passbook, dues register and Money Map
+are three views of one table, so they cannot disagree. If a future module moves
+money without posting, it is *missing* from the passbook — and that absence is
+the bug, rather than a reconciliation task.
+
+> ⚠️ **Bug found by verifying, not by testing: two clocks.** The receipt row
+> dated itself with Postgres `current_date` (container, UTC) while the ledger
+> dated itself with Go's `time.Now()` (host, IST). A receipt came out dated 31
+> July with its ledger entry on 1 August — at a month end, money filed in a month
+> its own document disagrees with. `ledger.CreateTransaction` now falls back to
+> `COALESCE($2::date, current_date)`, and `CreateInvoice`/`CreatePayment` return
+> the date the row actually got so the posting carries the same one. **One
+> clock.** Unit tests could never have caught this; only running it against a
+> containerised Postgres from an IST host did.
+
+**Screens** (each shipped with its `NAV` entry, per §13): `/fees/collect`,
+`/fees/dues`, `/fees/receipts/[id]`, `/fees/passbook/[id]`. §11.4 holds — the
+counter form is built from `payment_modes` (the reference field appears only when
+that mode says it needs one, online modes are hidden because a webhook settles
+them) and from the account's own `allow_part_payment` / `allow_out_of_order`.
+
+**Verified end to end against the running stack**, then cleaned up:
+
+| Check | Result |
+|---|---|
+| dry run → real → repeat | `issued:1` → `issued:1` → `skipped:1` |
+| concession spread | 1370.37 + 274.07 + 685.19 = 2329.63, exact |
+| overpayment | ₹12,000 → allocated 9,670.37 + advance 2,329.63 |
+| part payment when disallowed | refused, naming the term *and* the amount needed |
+| out-of-order when disallowed | *"an earlier instalment is still outstanding: Term 1 is unpaid"* |
+| cancel receipt | reversal posted, invoice outstanding again, second cancel 409 |
+| late fee, 112 days × ₹50, cap ₹2,000 | ₹2,000 (capped); Term 2 at 21 days → ₹1,050 |
+| accountant | can collect, **cannot** raise invoices (403) |
+| parent | own child only; another student **404, not 403** |
+
+---
+
 ## 12. Local development setup
 
 ### Already present on this machine
@@ -1493,7 +1602,21 @@ Under memory pressure `go build` can also die with
 
 ## 13. Where to resume
 
-**Immediate next step: R3 — the double-entry ledger and fees.**
+**Immediate next step: R3 stage 5 — online payment.** Stages 0–4 are done: CI,
+login provisioning, the ledger, fees as configuration, and invoicing/collection
+/receipts/passbook. What is left in R3:
+
+- **Stage 5 — online payment.** A gateway webhook on the `public` route group,
+  resolving the tenant *from the payload, not from a token* (there is no token on
+  a webhook). `fee_payments.idempotency_key` and `Collect`s replay-the-receipt
+  path already exist for exactly this — a gateway redelivering the same event
+  must credit the money once. The `ONLINE` payment mode is already seeded and
+  already hidden from the counter screen.
+- **Stage 6 — parent surfaces** on web and mobile, then regenerate `HANDOFF.md`,
+  `HANDOFF.html` (stale since R2 — it needs a generator script so it stops being
+  hand-maintained) and `BEGINNER.md`.
+
+**Original R3 framing, for context:**
 
 Modules: ledger core, Fee Collection, Online Fee Payment, Passbook, receipts.
 Ledger first so Income/Expense/Payroll/Money Map (R6) are views over one table

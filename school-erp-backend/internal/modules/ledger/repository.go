@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -67,18 +66,29 @@ func (r *Repository) ListAccounts(ctx context.Context, tx pgx.Tx) ([]Account, er
 	return out, rows.Err()
 }
 
+// CreateTransaction writes the posting header.
+//
+// An unset date falls back to the DATABASE's current_date, not to Go's
+// time.Now(). Those are not the same day: the API server and Postgres routinely
+// run in different timezones — a UTC container under an IST host — and the gap
+// is up to five and a half hours wide. Every other date in the product
+// (fee_invoices.issue_date, fee_payments.receipt_date) defaults in SQL, so
+// deriving this one in Go was enough to date a receipt the 31st and its ledger
+// entry the 1st, filing the money in a month the document disagrees with.
+// One clock, and it is the one the rest of the row already uses.
 func (r *Repository) CreateTransaction(ctx context.Context, tx pgx.Tx, p Posting, reverses *uuid.UUID) (uuid.UUID, error) {
-	date := p.Date
-	if date.IsZero() {
-		date = time.Now()
+	var date *string
+	if !p.Date.IsZero() {
+		d := p.Date.Format("2006-01-02")
+		date = &d
 	}
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `
 		INSERT INTO ledger_transactions
 		    (branch_id, entry_date, ref_type, ref_id, narration, reverses_id, created_by)
-		VALUES ($1, $2::date, $3, $4, $5, $6, $7)
+		VALUES ($1, COALESCE($2::date, current_date), $3, $4, $5, $6, $7)
 		RETURNING id`,
-		p.BranchID, date.Format("2006-01-02"), p.RefType, p.RefID, p.Narration, reverses, p.CreatedBy,
+		p.BranchID, date, p.RefType, p.RefID, p.Narration, reverses, p.CreatedBy,
 	).Scan(&id)
 	return id, err
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,9 +15,25 @@ import (
 	"github.com/school-erp/backend/internal/modules/ledger"
 )
 
-type Service struct{ repo *Repository }
+type Service struct {
+	repo *Repository
+	// Set by WithLedger. Stage 3's fee-plan endpoints move no money and need no
+	// ledger; everything in collect_service.go refuses to run without one.
+	ledger *ledger.Service
+}
 
 func NewService(r *Repository) *Service { return &Service{repo: r} }
+
+// parseDate reads an optional YYYY-MM-DD from a request. An empty or malformed
+// value means "today", which the caller expresses by leaving the posting's zero
+// Date in place.
+func parseDate(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, errors.New("no date given")
+	}
+	return time.Parse("2006-01-02", s)
+}
 
 var errNoSession = httpx.NewError(http.StatusConflict, "no_active_session",
 	"No academic session is active. Create one before setting up fees.")

@@ -29,6 +29,15 @@ import type {
   FeeTermRequest,
   FeeSettings,
   FeeSettingsRequest,
+  Invoice,
+  Payment,
+  Passbook,
+  StudentAccount,
+  GenerateInvoicesRequest,
+  GenerateResult,
+  CollectRequest,
+  DuesReport,
+  DayBook,
   PaymentMode,
   PaymentModeRequest,
   Guardian,
@@ -312,6 +321,40 @@ export const fees = (c: ApiClient) => ({
     c.post<FeeAssignment>(`/api/v1/fees/students/${studentId}/concessions`, body),
   removeConcession: (studentId: UUID, concessionId: UUID) =>
     c.delete<void>(`/api/v1/fees/students/${studentId}/concessions/${concessionId}`),
+
+  // ─── invoicing and collection ──────────────────────────────────────────────
+
+  /** Raising bills is idempotent: a term already invoiced comes back as skipped. */
+  generateInvoices: (body: GenerateInvoicesRequest) =>
+    c.post<GenerateResult>('/api/v1/fees/invoices/generate', body),
+  invoice: (id: UUID) => c.get<Invoice>(`/api/v1/fees/invoices/${id}`),
+  cancelInvoice: (id: UUID, reason: string) =>
+    c.post<Invoice>(`/api/v1/fees/invoices/${id}/cancel`, { reason }),
+
+  collect: (body: CollectRequest) => c.post<Payment>('/api/v1/fees/collect', body),
+  receipt: (id: UUID) => c.get<Payment>(`/api/v1/fees/receipts/${id}`),
+  /** Cancelling posts a reversal; the receipt row stays, marked cancelled. */
+  cancelReceipt: (id: UUID, reason: string) =>
+    c.post<Payment>(`/api/v1/fees/receipts/${id}/cancel`, { reason }),
+
+  account: (studentId: UUID) => c.get<StudentAccount>(`/api/v1/fees/students/${studentId}/account`),
+  passbook: (studentId: UUID) => c.get<Passbook>(`/api/v1/fees/students/${studentId}/passbook`),
+
+  dues: (
+    query: {
+      session_id?: UUID;
+      branch_id?: UUID;
+      class_id?: UUID;
+      section_id?: UUID;
+      term_id?: UUID;
+      overdue?: boolean;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => c.get<DuesReport>('/api/v1/fees/dues', { query }),
+
+  dayBook: (query: { branch_id?: UUID; date?: string } = {}) =>
+    c.get<DayBook>('/api/v1/fees/daybook', { query }),
 });
 
 export const notifications = (c: ApiClient) => ({

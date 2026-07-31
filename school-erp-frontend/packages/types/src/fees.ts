@@ -284,3 +284,204 @@ export interface FeeSettingsRequest {
   allow_part_payment?: boolean;
   allow_out_of_order?: boolean;
 }
+
+// ─── stage 4: invoices, receipts, passbook ───────────────────────────────────
+
+/** One term's demand, frozen the day it was raised. */
+export interface Invoice {
+  id: UUID;
+  branch_id: UUID;
+  student_id: UUID;
+  student_name?: string;
+  admission_no?: string;
+  session_id: UUID;
+  assignment_id: UUID;
+  enrollment_id: UUID;
+  term_id: UUID;
+  term_name: string;
+  term_sequence: number;
+  issue_date: string;
+  due_date: string;
+  gross: Money;
+  concession: Money;
+  net: Money;
+  /** Derived from the allocations server-side, never a stored column. */
+  paid: Money;
+  outstanding: Money;
+  status: 'issued' | 'cancelled';
+  cancelled_reason?: string;
+  ledger_txn_id?: UUID;
+  lines?: InvoiceLine[];
+  created_at: Timestamp;
+  is_overdue: boolean;
+  days_past_due?: number;
+  /** What the branch's late-fee policy WOULD add. Nothing is charged yet. */
+  late_fee_estimated?: Money;
+}
+
+export interface InvoiceLine {
+  id: UUID;
+  fee_head_id: UUID;
+  head_code: string;
+  head_name: string;
+  /** Frozen at issue, so renaming a head later cannot rewrite an old receipt. */
+  account_code: string;
+  gross: Money;
+  concession: Money;
+  net: Money;
+}
+
+export interface Payment {
+  id: UUID;
+  branch_id: UUID;
+  student_id: UUID;
+  student_name?: string;
+  admission_no?: string;
+  class_name?: string;
+  session_id: UUID;
+  enrollment_id?: UUID;
+  receipt_no: string;
+  receipt_date: string;
+  payment_mode_id: UUID;
+  mode_code: string;
+  mode_name: string;
+  account_code: string;
+  amount: Money;
+  /** What settled invoices. */
+  allocated: Money;
+  /** The remainder, held as a liability rather than counted as income. */
+  advance: Money;
+  reference?: string;
+  remarks?: string;
+  status: 'posted' | 'cancelled';
+  cancelled_reason?: string;
+  cancelled_at?: Timestamp;
+  ledger_txn_id?: UUID;
+  reversal_txn_id?: UUID;
+  allocations?: PaymentAllocation[];
+  created_at: Timestamp;
+}
+
+export interface PaymentAllocation {
+  invoice_id: UUID;
+  term_name?: string;
+  term_sequence?: number;
+  amount: Money;
+}
+
+export interface PassbookEntry {
+  date: string;
+  description: string;
+  ref_type: string;
+  ref_id?: UUID;
+  receipt_no?: string;
+  charge: Money;
+  credit: Money;
+  /** Running total. Negative means the school is holding an advance. */
+  balance: Money;
+}
+
+export interface Passbook {
+  student_id: UUID;
+  student_name: string;
+  admission_no: string;
+  entries: PassbookEntry[];
+  total_billed: Money;
+  total_paid: Money;
+  balance: Money;
+}
+
+/** Everything the collection screen needs in one call, policy included. */
+export interface StudentAccount {
+  student_id: UUID;
+  student_name: string;
+  admission_no: string;
+  class_name?: string;
+  branch_id: UUID;
+  invoices: Invoice[];
+  payments: Payment[];
+  billed: Money;
+  paid: Money;
+  outstanding: Money;
+  advance: Money;
+  /** The branch's own rules — the form is built from these, not from constants. */
+  allow_part_payment: boolean;
+  allow_out_of_order: boolean;
+}
+
+export interface GenerateInvoicesRequest {
+  term_id: UUID;
+  branch_id?: UUID;
+  section_id?: UUID;
+  class_id?: UUID;
+  student_id?: UUID;
+  issue_date?: string;
+  dry_run?: boolean;
+}
+
+export interface GenerateResult {
+  term_name: string;
+  issued: number;
+  /** Already invoiced. Generation is idempotent, so this is normal, not an error. */
+  skipped: number;
+  unpublished: number;
+  no_structure: number;
+  total_billed: Money;
+  dry_run: boolean;
+  unpublished_structures?: string[];
+}
+
+export interface CollectRequest {
+  student_id: UUID;
+  payment_mode_id: UUID;
+  amount: Money;
+  receipt_date?: string;
+  reference?: string;
+  remarks?: string;
+  /** Omit to settle the oldest instalments first. */
+  allocations?: AllocationRequest[];
+  idempotency_key?: string;
+}
+
+export interface AllocationRequest {
+  invoice_id: UUID;
+  amount: Money;
+}
+
+export interface DuesRow {
+  student_id: UUID;
+  student_name: string;
+  admission_no: string;
+  class_name?: string;
+  section_name?: string;
+  guardian_phone?: string;
+  billed: Money;
+  paid: Money;
+  outstanding: Money;
+  oldest_due_date?: string;
+  days_past_due?: number;
+}
+
+export interface DuesReport {
+  rows: DuesRow[] | null;
+  total: number;
+  billed: Money;
+  paid: Money;
+  outstanding: Money;
+}
+
+export interface DayBookMode {
+  mode_code: string;
+  mode_name: string;
+  count: number;
+  total: Money;
+}
+
+export interface DayBook {
+  date: string;
+  branch_id: UUID;
+  modes: DayBookMode[];
+  payments: Payment[];
+  total: Money;
+  count: number;
+}

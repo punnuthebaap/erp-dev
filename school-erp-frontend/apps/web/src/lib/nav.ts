@@ -69,6 +69,21 @@ export const NAV: readonly NavItem[] = [
     permission: 'fee.read',
     section: 'Academics',
   },
+  // Collection is Daily, not Academics: the counter opens it every morning, and
+  // it is gated on fee.collect rather than fee.read so a parent who can see
+  // their own fees never sees a link to the till.
+  {
+    href: '/fees/collect',
+    label: 'Collect fees',
+    permission: 'fee.collect',
+    section: 'Daily',
+  },
+  {
+    href: '/fees/dues',
+    label: 'Fees due',
+    permission: 'fee.read',
+    section: 'Academics',
+  },
 
   {
     href: '/calendar',

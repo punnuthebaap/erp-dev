@@ -21,6 +21,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/fees"
 	"github.com/school-erp/backend/internal/modules/identity"
 	"github.com/school-erp/backend/internal/modules/imports"
+	"github.com/school-erp/backend/internal/modules/ledger"
 	"github.com/school-erp/backend/internal/modules/notice"
 	"github.com/school-erp/backend/internal/modules/rbac"
 	"github.com/school-erp/backend/internal/modules/session"
@@ -107,8 +108,14 @@ func main() {
 	// R2.
 	attendanceSvc := attendance.NewService(attendance.NewRepository())
 
-	// R3.
-	feesSvc := fees.NewService(fees.NewRepository())
+	// R3. Every rupee the fees module moves goes through this one posting
+	// service — invoicing, collection and cancellation all call ledger.Post, and
+	// none of them writes ledger_entries. That is what keeps the passbook, the
+	// dues register and Money Map three views of one table instead of three
+	// tallies that disagree.
+	ledgerSvc := ledger.NewService(ledger.NewRepository())
+
+	feesSvc := fees.NewService(fees.NewRepository()).WithLedger(ledgerSvc)
 
 	noticeSvc := notice.NewService(notice.NewRepository(), noticeQueue{jobs})
 
