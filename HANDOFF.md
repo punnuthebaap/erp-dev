@@ -924,7 +924,7 @@ document never claims more than the code does.
 | 1b | Auto-provision logins at admission and staff creation | ✅ landed |
 | 1c | Backfill command for already-admitted people | ✅ landed |
 | 2 | Ledger core (schema + posting service + tests) | ✅ landed |
-| 3 | Fee heads, structures, per-student assignment | pending |
+| 3 | Fee heads, terms, structures, assignment, concessions | ✅ backend landed; screens pending |
 | 4 | Collection, receipts, passbook | pending |
 | 5 | Online payment + idempotent gateway webhook | pending |
 | 6 | Parent surfaces (web + mobile), docs regenerated | pending |
@@ -1144,6 +1144,131 @@ helper in that package needs the same treatment.
 > Postgres has no `min(uuid)`, so it returned a clean 500 rather than the
 > intended behaviour. It compiled. Running it is what caught it — and the
 > replacement picks the *primary* branch rather than an arbitrary one.
+
+---
+
+## 11.4 Standing design rule: configurable per school and per branch
+
+**Every module from R3 onward must be shaped by the school, as data, without a
+migration or a deploy.** This is a product requirement, not a style preference:
+these schools differ from each other in exactly the ways a hard-coded list gets
+wrong, and a change that needs us is a change the school cannot make.
+
+Concretely, for anything new:
+
+- Anything a school might want different — names, categories, rates, methods,
+  numbering formats, policies — is a **row in a table**. Never a Go constant, a
+  Postgres `enum` type, or a `CHECK` list a school cannot edit.
+- Config resolves **per branch with a school-wide fallback**: `branch_id NULL` is
+  the default, a row with a branch overrides it. Two campuses of one school must
+  be able to disagree.
+- Prefer `text` + `CHECK` over an `enum` type — adding a value later is an
+  `ALTER`, not a type rebuild that locks the table.
+- Seed sensible defaults so no screen has to handle "not configured yet", but
+  make every seeded row editable or deactivatable. Rows the code addresses **by
+  code** are `is_system` and protected by a trigger: renaming is allowed, changing
+  the code or type is not.
+- **Cross-school isolation needs no new checks.** Every request runs inside a
+  transaction pinned to one school's schema, so another school's rows are not
+  merely forbidden, they are invisible to the query. Cross-*branch* features
+  within one school — copying a fee structure between campuses — are legitimate
+  and should be offered.
+
+Before finishing a module, ask: *what would a school want different here, and can
+they change it without us?*
+
+### 11.5 Stage 3 — fees as configuration
+
+`tenant/000011_fees`, `000012_seed_role_permissions_r3`,
+`000013_fee_configurability`, `control/000007_seed_permissions_r3`,
+`internal/modules/fees`. **19 API routes.**
+
+Four tables model the plan; nothing here writes to the ledger. That is stage 4.
+The separation matters because a school edits next year's structure in March, and
+that must not retroactively change what anyone has already been billed.
+
+- **`fee_heads`** — what a school charges for. A table, so a school adds "Smart
+  Class Fee" itself. Each carries the income account it posts to, so a school can
+  route transport income to its own account. A **refundable** head (caution
+  deposit) is forced to the liability account: money held is not money earned,
+  and booking deposits as income is a mistake a dropdown should not allow.
+- **`fee_terms`** — when money is due, per session, any number of them. Term,
+  quarter or month are the same shape with a different count.
+- **`fee_structures` + items** — a *named plan* per branch and class: "Class IX
+  Regular", "Class IX RTE", "Staff Ward". A class does not have one fee. Items
+  are `(head × term × amount)`, which is what lets "tuition every term" and
+  "admission once, in Term 1" share one table.
+- **`fee_assignments`** — keyed on the **enrolment**, not the student, so last
+  year's bill stays answerable after a promotion and a mid-year transfer cannot
+  rewrite it. One structure per enrolment: a child on two plans has an ambiguous
+  bill, and nobody should have to resolve that at a fee counter.
+- **`fee_concessions`** — its own row, never a smaller amount on the assignment,
+  because "what did this school give away this year, and to whom" is a question
+  the owner asks every year and a netted-down figure cannot answer.
+
+**Publishing freezes a structure.** Once published its amounts cannot be edited —
+changing them would silently disagree with invoices already raised. Changing a
+published fee means a new structure and a re-assignment.
+
+**Copying** (`POST /fees/structures/:id/copy`) clones into another branch of the
+same school, another session, or both, with an optional `adjust_percent` — one
+campus designs the plan and the others start from it, and April rollover is
+"copy last year +10%". Terms are matched by **sequence** across sessions, and a
+missing target term is refused rather than silently dropped, since a structure
+missing Term 3 under-bills every student on it.
+
+**Concession arithmetic** (`demand.go`, pure and separately tested) has two rules
+that are easy to get wrong:
+
+- A **percentage** applies to each matching line independently.
+- A **flat amount** applies **once** to the total of the lines it matches, then is
+  spread across them in proportion. Applying ₹1,000 to each of three terms gives
+  away ₹3,000, which is not what anyone at the counter meant.
+
+The spread uses **largest-remainder allocation**, so the parts always sum to the
+whole. The naive `total × w / sum` loses paise to truncation, and a school out by
+a paisa on every bill stops trusting the system. Verified live: a 10% + ₹1,000
+concession on ₹27,000 produced 2329.63 + 685.19 + 685.18 = **exactly** 3700.00.
+
+Concessions stack against the **gross**, never against each other's result, and
+are capped so a bill can never go negative.
+
+**Stage 3b — configurability** (`000013`), applying §11.4:
+
+- ⚠️ **`settings` could not be per branch at all.** It was declared with `key` as
+  the sole PRIMARY KEY while also carrying `branch_id`, so two branches could
+  never hold the same setting — the second INSERT collided with the first and a
+  chain's campuses were silently forced onto one shared value. Now
+  `UNIQUE NULLS NOT DISTINCT (key, branch_id)`. Every per-branch preference from
+  here on depended on fixing this first.
+- **`payment_modes` is a table**, not a CHECK list: code, name, the ledger account
+  it lands in, whether it needs a reference number, whether it is settled online,
+  optionally scoped to one branch. A school adds "Paytm QR — Kanke" pointing at
+  its own bank account without anyone touching Go.
+- **`fee_settings` per branch** — receipt numbering as a **format string**
+  (`{PREFIX}/{SESSION}/{SEQ}`) rather than a hard-coded pattern, late-fee mode and
+  cap, whether part payment is allowed, whether terms may be paid out of order.
+  Schools differ sharply on the last two and both answers are legitimate.
+- **System ledger accounts are protected by a trigger**: rename freely, but the
+  code and type Go posts against cannot change, and they cannot be deleted.
+
+**RBAC**: four fee permissions, not one. The accountant collects but does not
+design the structure and does not decide who gets a discount; `fee.waive` is
+giving away the school's money and is never implied. `ledger.post` is withheld
+from the accountant deliberately — a free journal entry moves money between any
+two accounts with no receipt. Teachers and librarians get nothing: a teacher who
+can see which families are behind on fees is a pastoral problem, not a feature.
+
+Verified live end to end: 3 terms → a ₹27,000 structure → assignment → two
+concessions → correct demand → publish → edit refused → double-publish refused →
+copy to a second branch at +10% = ₹29,700 → parent sees their own child's dues,
+gets **404** on another child, and a teacher gets **403**.
+
+> **Follow-up this created.** With one branch, a school-wide user is not asked
+> which branch to write to. Add a second and they are — correctly — but the web
+> forms still have no branch field, so a multi-branch school would meet the same
+> error that was just fixed. The stage 3 screens must include a branch selector
+> that appears only when the school has more than one.
 
 ---
 
@@ -1421,3 +1546,10 @@ was verified versus what only compiles.
 | Credential delivery | a set-password token flow | **one-time password over the existing outbox** | A token table, an endpoint and a screen for a flow whose whole job is what `must_change_password` already does. Revisit if SMS delivery proves unreliable |
 | Branch on a school-wide write | `branch_id` required | **`httpx.ResolveWriteBranch`; a single-branch school is not asked** | `super_admin` holds `school` scope, so `BranchFilter` returns nil — the school's own owner could not create a class, publish a notice, add staff or declare a holiday from the web app at all |
 | File downloads | `<a href>` to the API URL | **authenticated fetch → blob → `saveFile`** | The access token is in memory by design, so a link navigation arrives with no `Authorization` header and the API correctly answers 401 |
+| Per-school variation | whatever each module chose | **standing rule: configuration is data, per branch with a school-wide fallback** (§11.4) | A change that needs a migration or a deploy is a change the school cannot make for itself — the failure mode that matters most when selling to many schools |
+| `settings` scope | `PRIMARY KEY (key)` with a `branch_id` column | **`UNIQUE NULLS NOT DISTINCT (key, branch_id)`** | Two branches could never hold the same setting; the second INSERT collided and a chain's campuses were silently forced onto one value |
+| Payment methods | a CHECK list | **`payment_modes` table, each mapped to a ledger account, optionally per branch** | Schools add and drop methods every year, and a migration is not something a school can do for itself |
+| Receipt numbering | a fixed pattern | **format string per branch** (`{PREFIX}/{SESSION}/{SEQ}`) | Campuses are audited separately and number their receipts separately |
+| Fee concessions | a smaller amount on the assignment | **their own rows, posted to an expense account** | "What did we give away, and to whom" is asked every year and a netted-down figure cannot answer it |
+| Flat concessions | applied per matching line | **applied once to the matched total, spread by largest remainder** | ₹1,000 off applied to three terms gives away ₹3,000; truncated proportions lose paise on every bill |
+| Published fee structures | editable | **frozen; changing a published fee means a new structure** | Editing amounts already billed against silently disagrees with invoices the parent already holds |

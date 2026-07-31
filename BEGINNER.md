@@ -687,6 +687,75 @@ go run .\cmd\api                      # run the API from source
 
 ---
 
+## 8.5 How fees are set up (and why almost nothing is hard-coded)
+
+A guiding rule for this project: **anything a school might want different is a
+row in a table, not something written into the program.** If a school has to ask
+us to change code, we have failed — schools differ in exactly the ways a
+hard-coded list gets wrong.
+
+So the fee system is built from four editable pieces:
+
+| Piece | What it is | Example |
+|---|---|---|
+| **Fee head** | a thing you charge for | Tuition, Transport, Caution Deposit |
+| **Fee term** | when money is due | Term 1 due 10 Apr, Term 2 due 10 Jul |
+| **Fee structure** | a named plan: which heads, which terms, how much | "Class IX Regular" |
+| **Assignment** | which student is on which plan | Rohan → Class IX Regular |
+
+A class does **not** have "a fee". It has several plans — Regular, RTE, Staff
+Ward — and which one a child is on is a decision about that child.
+
+**Concessions** (discounts) are separate rows rather than a smaller number on the
+bill. That is deliberate: at the end of the year the owner wants to know what the
+school gave away and to whom, and a reduced figure cannot answer that.
+
+Two rules about concessions are worth knowing, because they surprise people:
+
+- A **percentage** applies to every line it touches. 10% off is 10% off each one.
+- A **flat amount** applies **once**, spread across the matching lines in
+  proportion. ₹1,000 off a three-term bill is ₹1,000 total — not ₹1,000 per term.
+
+The split is exact to the paisa. Try it:
+
+```sql
+SET search_path TO school_dps_ranchi, public;
+SELECT s.name, h.code, t.name AS term, i.amount
+  FROM fee_structure_items i
+  JOIN fee_structures s ON s.id = i.structure_id
+  JOIN fee_heads h      ON h.id = i.fee_head_id
+  JOIN fee_terms t      ON t.id = i.term_id
+ ORDER BY t.sequence, h.sort_order;
+```
+
+**Publishing freezes a structure.** Once published its amounts cannot be edited,
+because invoices have been raised against them and a parent may already be
+holding a printed receipt. Changing a published fee means creating a new
+structure — the old one stays, so last year's bill still makes sense.
+
+**Copying between branches.** A chain designs the plan at one campus and copies
+it to the others, optionally with a percentage bump for the new year. Copying
+across *schools* is not possible — not because it is blocked, but because each
+school's data lives in its own schema and another school's rows are simply not
+visible to the query.
+
+**Other things a school sets for itself**, all rows rather than code:
+
+- **Payment methods** (`payment_modes`) — cash, UPI, cheque, or one you add. Each
+  says which account the money lands in and whether a reference number is needed.
+  A campus can have its own.
+- **Receipt numbers** (`fee_settings`) — a format like `{PREFIX}/{SESSION}/{SEQ}`,
+  set per branch, because campuses are audited separately.
+- **Late fees, part payment, paying terms out of order** — all per-branch
+  switches. Schools genuinely disagree on these and both answers are correct.
+
+```sql
+SELECT code, name, account_code, requires_reference FROM payment_modes ORDER BY sort_order;
+SELECT receipt_format, late_fee_mode, allow_part_payment FROM fee_settings;
+```
+
+---
+
 ## 9. How the application works, screen by screen
 
 ### The login screen — `/login`
