@@ -1103,6 +1103,48 @@ that a one-paisa imbalance is rejected as hard as a one-lakh one, and that a
 hundred instalments of ₹333.33 total exactly ₹33,333.00. All eight database
 invariants were then attacked directly in psql, since Go tests cannot prove them.
 
+### Two bugs reported from actually using the app
+
+Both had been there since R1/R2 and were found by clicking around, not by any
+check in this repo. Worth recording because both are shapes that will recur.
+
+**1. A school's own `super_admin` could not create anything.** Creating a class,
+publishing a notice, adding staff or declaring a holiday all answered
+`branch_id is required for school-wide users`.
+
+`super_admin` holds `school` scope, so `httpx.BranchFilter` returns nil, and all
+four modules had independently grown the same "then the caller must name a
+branch" fallback — while the web forms have no branch field, because almost every
+school has one campus. The demo `admin` login has `branch` scope, which is
+exactly why it was never noticed.
+
+Now one `httpx.ResolveWriteBranch` shared by all four: a branch user's own branch
+still wins and any `branch_id` they sent is still ignored rather than trusted, a
+school-wide user may still name one, and a school with exactly one active branch
+is simply not asked. More than one branch still errors — but says so.
+
+> A rule about who may write where should not be something four files agree on by
+> coincidence. Three of those copies would have had to be found and fixed
+> individually; that is how they drift.
+
+**2. Import templates and error reports 401'd.** They were `<a href>` links
+straight to the API. The access token lives in memory — deliberately, so a script
+injection cannot read a long-lived credential — so a link navigation carries no
+`Authorization` header and the API correctly refuses it. Nothing was broken
+server-side; the download simply could never have worked.
+
+Fixed with `ApiClient.download()`, which reuses the same refresh-and-replay the
+JSON path has, plus a `saveFile` helper. `saveFile` is exported from
+`@erp/api-client/save-file` and **deliberately not from the barrel**: it touches
+`document`, and the Expo app imports the barrel, so re-exporting it broke the
+mobile typecheck with `Cannot find name 'document'`. Any future browser-only
+helper in that package needs the same treatment.
+
+> Also worth noting: the first fix attempt used `MIN(id)` on a uuid column.
+> Postgres has no `min(uuid)`, so it returned a clean 500 rather than the
+> intended behaviour. It compiled. Running it is what caught it — and the
+> replacement picks the *primary* branch rather than an arbitrary one.
+
 ---
 
 ## 12. Local development setup
@@ -1377,3 +1419,5 @@ was verified versus what only compiles.
 | Student logins | an age or class rule | **queued for all, skipped when there is no phone or email** | A young child has no contact details on record, so the data already encodes the policy — and it stays correct without tracking each school's rule |
 | `invited` accounts | could not sign in | **`canSignIn` admits them; changing the password promotes to `active`** | The provisioned account was unusable and reported itself as *suspended*. Caught end to end, not by the type checker or the unit tests |
 | Credential delivery | a set-password token flow | **one-time password over the existing outbox** | A token table, an endpoint and a screen for a flow whose whole job is what `must_change_password` already does. Revisit if SMS delivery proves unreliable |
+| Branch on a school-wide write | `branch_id` required | **`httpx.ResolveWriteBranch`; a single-branch school is not asked** | `super_admin` holds `school` scope, so `BranchFilter` returns nil — the school's own owner could not create a class, publish a notice, add staff or declare a holiday from the web app at all |
+| File downloads | `<a href>` to the API URL | **authenticated fetch → blob → `saveFile`** | The access token is in memory by design, so a link navigation arrives with no `Authorization` header and the API correctly answers 401 |

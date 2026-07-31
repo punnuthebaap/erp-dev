@@ -19,21 +19,12 @@ func NewService(r *Repository) *Service { return &Service{repo: r} }
 var errNoSession = httpx.NewError(http.StatusConflict, "no_active_session",
 	"No academic session is active. Create one before adding classes.")
 
-// resolveBranch decides which branch a write lands in.
-//
-// A branch-scoped user may only write to their own branch, and any branch_id
-// they send is ignored rather than trusted — otherwise an Admin could create a
-// class in a sibling campus by editing one field in the request.
-func resolveBranch(actor *httpx.Actor, requested *uuid.UUID, perm string) (uuid.UUID, error) {
-	if scoped := httpx.BranchFilter(actor, perm); scoped != nil {
-		return *scoped, nil
-	}
-	// School-wide scope: the caller must say which branch they mean.
-	if requested == nil {
-		return uuid.Nil, httpx.Invalid("branch_id is required for school-wide users",
-			map[string]string{"branch_id": "required"})
-	}
-	return *requested, nil
+// resolveBranch decides which branch a write lands in. See
+// httpx.ResolveWriteBranch: a branch user's own branch wins and any branch_id
+// they sent is ignored, a school-wide user names one, and a school with exactly
+// one branch does not have to be asked.
+func resolveBranch(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, requested *uuid.UUID, perm string) (uuid.UUID, error) {
+	return httpx.ResolveWriteBranch(ctx, tx, actor, requested, httpx.PermissionCode(perm))
 }
 
 func activeSession(ctx context.Context, tx pgx.Tx) (uuid.UUID, error) {
@@ -61,7 +52,7 @@ func (s *Service) ListClasses(ctx context.Context, tx pgx.Tx, actor *httpx.Actor
 }
 
 func (s *Service) CreateClass(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req CreateClassRequest) (*Class, error) {
-	branchID, err := resolveBranch(actor, req.BranchID, "academics.manage")
+	branchID, err := resolveBranch(ctx, tx, actor, req.BranchID, "academics.manage")
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +139,7 @@ func (s *Service) ListSubjects(ctx context.Context, tx pgx.Tx, actor *httpx.Acto
 }
 
 func (s *Service) CreateSubject(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req CreateSubjectRequest) (*Subject, error) {
-	branchID, err := resolveBranch(actor, req.BranchID, "academics.manage")
+	branchID, err := resolveBranch(ctx, tx, actor, req.BranchID, "academics.manage")
 	if err != nil {
 		return nil, err
 	}

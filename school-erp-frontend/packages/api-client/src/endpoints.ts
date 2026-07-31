@@ -188,9 +188,15 @@ export const imports = (c: ApiClient) => ({
 
   commit: (id: UUID) => c.post<ImportJob>(`/api/v1/imports/${id}/commit`),
 
-  templateUrl: (baseUrl: string, entity: ImportEntity) =>
-    `${baseUrl}/api/v1/imports/templates/${entity}`,
-  errorCsvUrl: (baseUrl: string, id: UUID) => `${baseUrl}/api/v1/imports/${id}/errors.csv`,
+  /**
+   * Both of these are authenticated GETs, so they go through the client rather
+   * than being handed to the browser as a URL. A link navigation carries no
+   * Authorization header — the access token is deliberately not in a cookie —
+   * so the previous `templateUrl`/`errorCsvUrl` helpers produced a 401 every
+   * time. Pair with `saveFile` from this package.
+   */
+  downloadTemplate: (entity: ImportEntity) => c.download(`/api/v1/imports/templates/${entity}`),
+  downloadErrorCsv: (id: UUID) => c.download(`/api/v1/imports/${id}/errors.csv`),
 });
 
 export const attendance = (c: ApiClient) => ({

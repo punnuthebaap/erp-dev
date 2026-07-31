@@ -351,14 +351,9 @@ func (s *Service) CreateHoliday(ctx context.Context, tx pgx.Tx, actor *httpx.Act
 		return nil, err
 	}
 
-	branchID := uuid.Nil
-	if scoped := httpx.BranchFilter(actor, "calendar.manage"); scoped != nil {
-		branchID = *scoped
-	} else if req.BranchID != nil {
-		branchID = *req.BranchID
-	} else {
-		return nil, httpx.Invalid("branch_id is required for school-wide users",
-			map[string]string{"branch_id": "required"})
+	branchID, err := httpx.ResolveWriteBranch(ctx, tx, actor, req.BranchID, "calendar.manage")
+	if err != nil {
+		return nil, err
 	}
 	return s.repo.UpsertHoliday(ctx, tx, branchID, sessionID, req)
 }

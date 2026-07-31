@@ -45,6 +45,39 @@ export interface Paginated<T> {
   meta: PageMeta;
 }
 
+/** The bytes of a downloaded file plus the name the server suggested. */
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string;
+}
+
+/**
+ * Pull the filename out of a Content-Disposition header. Handles the RFC 5987
+ * `filename*=UTF-8''…` form first, since that is the one carrying non-ASCII
+ * names, and falls back to the plain quoted form.
+ */
+function filenameFrom(header: string | null): string | undefined {
+  if (!header) return undefined;
+
+  const extended = /filename\*=(?:UTF-8|utf-8)''([^;]+)/i.exec(header)?.[1];
+  if (extended) {
+    try {
+      return decodeURIComponent(extended.trim());
+    } catch {
+      // A malformed encoding should not lose the download; fall through.
+    }
+  }
+
+  const plain = /filename="?([^";]+)"?/i.exec(header)?.[1];
+  return plain ? plain.trim() : undefined;
+}
+
+/** Last resort: the final path segment, so the file is never saved unnamed. */
+function defaultName(path: string): string {
+  const last = path.split('?')[0]?.split('/').filter(Boolean).pop();
+  return last && last.length > 0 ? last : 'download';
+}
+
 export class ApiClient {
   private readonly baseUrl: string;
   private readonly tokens?: TokenStore;
@@ -103,6 +136,49 @@ export class ApiClient {
   ): Promise<T> {
     const env = await this.raw<T>(method, path, body, opts);
     return env.data as T;
+  }
+
+  /**
+   * Fetch a file endpoint with credentials attached.
+   *
+   * A plain `<a href>` to an API URL cannot work here. The access token lives in
+   * memory (web) or secure storage (mobile), never in a cookie the browser would
+   * attach on its own, so a link navigation arrives unauthenticated and the API
+   * correctly answers 401. That is what happened to the import templates and the
+   * error-report CSV.
+   *
+   * Returns the bytes and the filename the server asked for, leaving it to the
+   * caller to save them — this package must not touch `document`, because mobile
+   * imports it too.
+   */
+  async download(path: string, opts: RequestOptions = {}): Promise<DownloadedFile> {
+    let res = await this.send('GET', path, undefined, opts);
+
+    if (res.status === 401 && !opts.anonymous && this.tokens) {
+      const refreshed = await this.refreshOnce();
+      if (refreshed) {
+        res = await this.send('GET', path, undefined, opts);
+      } else {
+        await this.tokens.clear();
+        this.onAuthFailure?.();
+      }
+    }
+
+    if (!res.ok) {
+      // A failing download still returns the usual JSON envelope, so surface the
+      // real reason rather than a generic "download failed".
+      const env = (await res.json().catch(() => ({}))) as Envelope<never>;
+      throw new ApiError(
+        res.status,
+        env.error ?? { code: 'internal_error', message: 'Download failed' },
+        env.data,
+      );
+    }
+
+    return {
+      blob: await res.blob(),
+      filename: filenameFrom(res.headers.get('Content-Disposition')) ?? defaultName(path),
+    };
   }
 
   private async raw<T>(

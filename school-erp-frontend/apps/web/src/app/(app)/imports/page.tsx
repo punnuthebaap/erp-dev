@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { IMPORT_SEQUENCE, type ImportEntity, type ImportUploadResponse } from '@erp/types';
+import type { DownloadedFile } from '@erp/api-client';
+import { saveFile } from '@erp/api-client/save-file';
 import { Button, Card, EmptyState, PageHeader } from '@/components/ui';
 import { api, getAccessToken } from '@/lib/api';
 import { useSession } from '@/lib/session';
@@ -23,6 +25,26 @@ export default function ImportsPage() {
   const [entity, setEntity] = useState<ImportEntity>('classes');
   const [skipInvalid, setSkipInvalid] = useState(false);
   const [preview, setPreview] = useState<ImportUploadResponse | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  /**
+   * Templates and error reports are authenticated GETs, so they are fetched with
+   * the access token and saved from a blob. A plain link would navigate without
+   * an Authorization header and come back 401 — the token lives in memory, not
+   * in a cookie the browser would attach for us.
+   */
+  async function download(fetchFile: () => Promise<DownloadedFile>) {
+    setDownloadError(null);
+    setDownloading(true);
+    try {
+      saveFile(await fetchFile());
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : 'Download failed');
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   const jobs = useQuery({
     queryKey: ['imports'],
@@ -98,12 +120,19 @@ export default function ImportsPage() {
           ))}
         </div>
 
-        <a
-          href={api.imports.templateUrl(API, entity)}
-          className="mt-4 inline-block text-sm text-brand-600 underline"
+        <button
+          type="button"
+          onClick={() => download(() => api.imports.downloadTemplate(entity))}
+          disabled={downloading}
+          className="mt-4 inline-block text-sm text-brand-600 underline disabled:opacity-60"
         >
           Download the {entity} template
-        </a>
+        </button>
+        {downloadError && (
+          <p role="alert" className="mt-2 text-sm text-red-500">
+            {downloadError}
+          </p>
+        )}
       </Card>
 
       {can('import.execute') && (
@@ -190,12 +219,14 @@ export default function ImportsPage() {
                   </tbody>
                 </table>
               </div>
-              <a
-                href={api.imports.errorCsvUrl(API, preview.job.id)}
-                className="mt-3 inline-block text-sm text-brand-600 underline"
+              <button
+                type="button"
+                onClick={() => download(() => api.imports.downloadErrorCsv(preview.job.id))}
+                disabled={downloading}
+                className="mt-3 inline-block text-sm text-brand-600 underline disabled:opacity-60"
               >
                 Download all errors as CSV
-              </a>
+              </button>
             </>
           )}
 

@@ -96,14 +96,9 @@ func (s *Service) Create(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req
 		return nil, err
 	}
 
-	branchID := uuid.Nil
-	if scoped := httpx.BranchFilter(actor, "notice.manage"); scoped != nil {
-		branchID = *scoped
-	} else if req.BranchID != nil {
-		branchID = *req.BranchID
-	} else {
-		return nil, httpx.Invalid("branch_id is required for school-wide users",
-			map[string]string{"branch_id": "required"})
+	branchID, err := httpx.ResolveWriteBranch(ctx, tx, actor, req.BranchID, "notice.manage")
+	if err != nil {
+		return nil, err
 	}
 
 	return s.repo.Create(ctx, tx, branchID, sessionID, actor.UserID, req)

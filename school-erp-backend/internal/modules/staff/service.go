@@ -74,16 +74,9 @@ func (s *Service) Teachers(ctx context.Context, tx pgx.Tx, actor *httpx.Actor) (
 }
 
 func (s *Service) Create(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, req CreateRequest) (*Staff, error) {
-	branchID := uuid.Nil
-	if scoped := httpx.BranchFilter(actor, "staff.manage"); scoped != nil {
-		// A branch user writes to their own branch; any branch_id they sent is
-		// ignored rather than trusted.
-		branchID = *scoped
-	} else if req.BranchID != nil {
-		branchID = *req.BranchID
-	} else {
-		return nil, httpx.Invalid("branch_id is required for school-wide users",
-			map[string]string{"branch_id": "required"})
+	branchID, err := httpx.ResolveWriteBranch(ctx, tx, actor, req.BranchID, "staff.manage")
+	if err != nil {
+		return nil, err
 	}
 
 	id, err := s.repo.Create(ctx, tx, branchID, req)
