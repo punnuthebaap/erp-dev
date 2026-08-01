@@ -21,6 +21,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/staff"
 	"github.com/school-erp/backend/internal/modules/student"
 	"github.com/school-erp/backend/internal/modules/tenant"
+	"github.com/school-erp/backend/internal/modules/timetable"
 )
 
 type Deps struct {
@@ -40,6 +41,7 @@ type Deps struct {
 	FeesHandler       *fees.Handler
 	NoticeHandler     *notice.Handler
 	PaymentsHandler   *payments.Handler
+	TimetableHandler  *timetable.Handler
 
 	Health func() error
 }
@@ -115,6 +117,9 @@ func New(d Deps) *gin.Engine {
 	// R3.
 	d.FeesHandler.Routes(tenantScoped)
 	d.PaymentsHandler.Routes(tenantScoped)
+
+	// R4.
+	d.TimetableHandler.Routes(tenantScoped)
 
 	// The gateway callback is the only route that opens a tenant transaction
 	// without an authenticated user — a webhook carries no token. It resolves the

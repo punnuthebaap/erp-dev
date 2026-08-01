@@ -120,6 +120,15 @@ export const NAV: readonly NavItem[] = [
     section: 'School',
   },
 
+  // R4. Daily, because a teacher opens it every morning; read by almost
+  // everyone, edited by almost nobody.
+  {
+    href: '/timetable',
+    label: 'Timetable',
+    permission: 'timetable.read',
+    section: 'Daily',
+  },
+
   {
     href: '/calendar',
     label: 'Calendar',

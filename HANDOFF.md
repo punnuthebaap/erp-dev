@@ -494,8 +494,8 @@ hardware (capex + field support), generic AI chatbot (only grounded AI is hard t
 | **R0** ✅ **DONE** | Repo scaffold both sides, Docker Compose, CI-ready, control schema + `TenantResolver`, per-schema migrations, **Auth + RBAC**, school/branch onboarding, System Settings base, audit log, object storage, Notification skeleton, OTel/Sentry hooks | Nothing else can be built or tested without tenancy, identity and permissions. The only phase that cannot be retrofitted. | L |
 | **R1** ✅ **DONE** | Academic sessions, Academics (classes/sections/subjects), Staff, **Student Management** (admission → enrolment → guardians), **bulk import engine** | Every downstream module keys off `student_id`, `section_id`, `session_id`. The import engine landed here because students are the first and largest import, so R2–R11 each add an importer rather than an uploader. | L |
 | **R2** ✅ **DONE** | **Attendance** (student + staff), school calendar, **tenant-aware worker**, Notice Board, **notification outbox** with channel fallback, mobile shell | First daily-use module and the reason parents install the app. Proves the whole stack end-to-end. Establishes adoption before asking parents to pay through it. | M |
-| **R3** ⬅ **NEXT** ⟵ *demo cut line* | **Double-entry ledger core**, Fee Collection, Online Fee Payment, Passbook, receipts | The #1 buying reason. Ledger first so C3–C6 are views, not new tables. **R0–R3 = sellable demo + pilot MVP.** | L |
-| **R4** | Timetable Generator, Homework, teacher app surfaces, substitution basics | Teachers are the adoption bottleneck — if they don't log in, attendance rots. Timetable must precede exams and substitution. | M |
+| **R3** ✅ **DONE** ⟵ *demo cut line* | **Double-entry ledger core**, Fee Collection, Online Fee Payment, Passbook, receipts | The #1 buying reason. Ledger first so C3–C6 are views, not new tables. **R0–R3 = sellable demo + pilot MVP.** | L |
+| **R4** ⬅ **NEXT** | Timetable Generator, Homework, teacher app surfaces, substitution basics | Teachers are the adoption bottleneck — if they don't log in, attendance rots. Timetable must precede exams and substitution. | M |
 | **R5** | Examination, Certificates & ID cards, **Report Builder** | Exams need roster + attendance (eligibility) + fees (dues check). Report Builder lands here because it finally has three real datasets — and it is a prerequisite for the WhatsApp bot. | L |
 | **R6** | Income, Expense, HR, Staff Attendance, Teacher Leave, **Payroll**, Money Map | One dependency chain: payroll needs staff attendance + approved leave; Money Map needs every ledger posting to exist. **R0–R6 = full parity product.** | L |
 | **R7** | **APAAR + UDISE+ + DigiLocker Autopilot**, **NEP Holistic Progress Card** | Needs complete student master (R1), attendance (R2), assessment (R5). First thing after parity because it is the switching trigger. | L |
@@ -1646,6 +1646,142 @@ regenerating.
 
 ---
 
+## 11.6 R4 stage 1 — the timetable, and the clashes a database can refuse
+
+`tenant/000016_timetable.up.sql`, `control/000008`, `tenant/000017`, and
+`internal/modules/timetable/`.
+
+Timetable comes first in R4 because substitution, exams and the teacher app all
+key off "who is teaching what, when". Build any of them on a timetable kept in a
+spreadsheet and you get three modules that disagree with the spreadsheet and with
+each other.
+
+### The shape of a day is configuration
+
+Per §11.4, none of this is code:
+
+| Concept | Table | Why it is data |
+|---|---|---|
+| a named day shape | `bell_schedules` | "Regular", "Half Day", "Exam Day" — a junior wing genuinely runs shorter periods than a senior school |
+| its periods | `bell_periods` | count, times and names all differ; **breaks are rows**, not gaps |
+| the working week | `working_days` | a weekday with no row is not a working day, so five-day, six-day and alternate-Saturday schools are one table rather than three special cases |
+
+`day_of_week` is ISO-8601 (1 = Monday), matching `EXTRACT(ISODOW)`, so a date maps
+to its schedule without a lookup table of our own invention. Go's `time.Weekday`
+is Sunday=0 — that is the one convention worth converting away from at the
+boundary.
+
+**Breaks are rows rather than gaps between rows.** A gap cannot be named, given a
+duration, or shown on a timetable, and "when is lunch" is a question parents ask
+constantly.
+
+A school gets a seeded 8-period day with an assembly and two breaks, Monday to
+Saturday. Every row is editable — a starting point, not a standard.
+
+### The three clashes, refused by the database
+
+```sql
+timetable_section_clash  UNIQUE (section_id, day_of_week, period_id)
+timetable_teacher_clash  UNIQUE (teacher_id, day_of_week, period_id) WHERE teacher_id IS NOT NULL
+timetable_room_clash     UNIQUE (lower(btrim(room)), day_of_week, period_id) WHERE room <> ''
+```
+
+Unique indexes rather than service checks, for the same reason the ledger's
+balance rule is a trigger: a timetable is edited by several people at once in the
+week before term starts, and two concurrent writes that each pass an
+application-side check will both commit.
+
+The room index is `lower(btrim(...))` because `"Lab 1"`, `"lab 1"` and `"Lab 1 "`
+are the same room to everybody except a database comparing strings. Verified:
+inserting `"  lab 1 "` against an existing `"Lab 1"` is refused.
+
+A `BEFORE INSERT OR UPDATE` trigger covers what no index can see — it fills
+`branch_id`/`session_id` **from the section** (so a request body cannot place a
+lesson in a campus the section is not in), and refuses a lesson in a break, on a
+non-working day, or in a period belonging to a different bell schedule from the
+one that weekday runs.
+
+`teacher_id` is nullable on purpose: a timetable that cannot be half-built is a
+timetable nobody can build.
+
+### What is in Go rather than in SQL
+
+Only the arithmetic the database cannot express. `ValidateSchedule` catches
+**overlapping periods** — every row individually valid, the day as a whole
+impossible, which is exactly the mistake a person makes typing eleven rows of
+times. Touching periods (08:40→08:40) are a handover, not an overlap, and
+rejecting them would refuse every schedule ever entered.
+
+`ParseClock` is deliberately strict: `"8.40"`, `"0840"` and `"08:60"` are all
+refused rather than coerced. A schedule is typed once a year, and a value that
+silently parses to the wrong thing rings a bell at the wrong moment for a term.
+
+29 tests in `validate_test.go`, none of which need Postgres.
+
+### Two destructive edits, refused
+
+`bell_periods` cascades into `timetable_slots`, so rewriting the periods of a
+schedule already in use would silently delete a term's timetable — the sort of
+thing found on a Monday. Both paths refuse with a count:
+
+> `1 lesson is scheduled against these periods. Changing them would delete those
+> lessons — create a new bell schedule instead.`
+
+Same for clearing a weekday that has lessons on it. A school genuinely changing
+its bell times mid-year makes a new schedule and moves the week onto it, which
+keeps last term's timetable answerable.
+
+### Grid, not rows
+
+`GET /timetable/sections/:id` and `/timetable/me` return a **pivoted wall chart**
+— periods down, days across. Assembled server-side because every client would
+otherwise reimplement the same pivot and they would disagree about what an empty
+cell means: a free period and a break are identical in a list of slots and
+completely different on a chart. A break renders as one band across the week; a
+free period is an empty cell in a teaching row.
+
+`/timetable/me` resolves the staff row from the login, so the screen a teacher
+opens every morning does not ask them for their own staff id.
+
+### Scope
+
+`DenyOwnScope` was applied to `/timetable/load` **from the start** — it crosses
+every teacher in a branch. That is the R3 stage 6 lesson landing before the bug
+rather than after it.
+
+Parents and students get `timetable.read` at `own`, narrowed by the same
+enrolment join every other module uses; an out-of-scope section is a 404, not a
+403, so the school's structure cannot be probed. Teachers read the whole branch
+grid — they need to find a free room and know who had the class before them.
+
+### Verified end to end, then cleaned up
+
+| Check | Result |
+|---|---|
+| overlapping periods | *"two periods overlap: P1 and P2"* |
+| `"8.00"` | *"times must look like 08:40"* |
+| a day of only breaks | *"needs at least one teaching period"* |
+| lesson into Lunch / on Sunday | refused, each naming the reason |
+| teacher already teaching | `teacher_busy` |
+| room busy, `"  LAB 1 "` vs `"Lab 1"` | `room_busy` |
+| editing periods under 1 lesson | `schedule_in_use`, with the count |
+| section grid | 11 rows × 6 days, `MATH / Rahul Mehta / Lab 1` in Mon P1 |
+| teacher load | 1 assigned, 47 free of 48 weekly teaching slots |
+| parent → own child's section | 200 |
+| parent → another section | **404** |
+| parent → `/timetable/load` | **403** |
+
+**Screen:** `/timetable` with its `NAV` entry — class → section cascade (two
+sections named "A" are indistinguishable in a flat list), plus *My timetable*.
+
+> **Not built yet, and deliberately not linked.** The bell-schedule editor and
+> the slot editor are the next stage. The API for both exists; the screen does
+> not, and a link to a page that does not exist is the mistake `lib/nav.ts`
+> warns about. Timetable editing is API-only until that lands.
+
+
+---
+
 ## 12. Local development setup
 
 ### Already present on this machine
@@ -1823,6 +1959,9 @@ Under memory pressure `go build` can also die with
 ---
 
 ## 13. Where to resume
+
+**R4 is under way — stage 1 (the timetable) is done.** Next in R4: the bell
+schedule and slot editors, then Homework, then substitution basics.
 
 **R3 is complete.** Stages 0–6: CI, login provisioning, the double-entry ledger,
 fees as configuration, invoicing/collection/receipts/passbook, online payment

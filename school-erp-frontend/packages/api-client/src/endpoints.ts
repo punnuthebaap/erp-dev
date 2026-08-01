@@ -45,6 +45,15 @@ import type {
   Checkout,
   CreateOrderRequest,
   WebhookEvent,
+  BellSchedule,
+  BellScheduleRequest,
+  BellPeriodRequest,
+  WorkingDay,
+  WorkingDayRequest,
+  TimetableGrid,
+  TimetableSlot,
+  TimetableSlotRequest,
+  TeacherLoad,
   PaymentMode,
   PaymentModeRequest,
   Guardian,
@@ -385,6 +394,33 @@ export const payments = (c: ApiClient) => ({
     c.get<PaymentOrder[]>(`/api/v1/payments/students/${studentId}/orders`),
 });
 
+export const timetable = (c: ApiClient) => ({
+  // The shape of the school day — all of it editable per branch.
+  schedules: (sessionId?: UUID) =>
+    c.get<BellSchedule[]>('/api/v1/timetable/schedules', { query: { session_id: sessionId } }),
+  createSchedule: (body: BellScheduleRequest) =>
+    c.post<BellSchedule>('/api/v1/timetable/schedules', body),
+  updatePeriods: (id: UUID, periods: BellPeriodRequest[]) =>
+    c.put<BellSchedule>(`/api/v1/timetable/schedules/${id}/periods`, { periods }),
+  deleteSchedule: (id: UUID) => c.delete<void>(`/api/v1/timetable/schedules/${id}`),
+
+  workingWeek: (branchId?: UUID) =>
+    c.get<WorkingDay[]>('/api/v1/timetable/week', { query: { branch_id: branchId } }),
+  setWorkingDay: (body: WorkingDayRequest) => c.put<WorkingDay[]>('/api/v1/timetable/week', body),
+
+  // Read as a wall chart, pivoted server-side.
+  section: (sectionId: UUID) => c.get<TimetableGrid>(`/api/v1/timetable/sections/${sectionId}`),
+  /** My week — resolved from the login, so a teacher needs no staff id. */
+  mine: () => c.get<TimetableGrid>('/api/v1/timetable/me'),
+  teacher: (staffId: UUID) => c.get<TimetableGrid>(`/api/v1/timetable/teachers/${staffId}`),
+
+  setSlot: (body: TimetableSlotRequest) => c.put<TimetableSlot>('/api/v1/timetable/slots', body),
+  deleteSlot: (id: UUID) => c.delete<void>(`/api/v1/timetable/slots/${id}`),
+
+  load: (branchId?: UUID) =>
+    c.get<TeacherLoad[]>('/api/v1/timetable/load', { query: { branch_id: branchId } }),
+});
+
 export const notifications = (c: ApiClient) => ({
   list: (limit = 50) => c.get<Notification[]>('/api/v1/notifications', { query: { limit } }),
   unreadCount: () => c.get<{ unread: number }>('/api/v1/notifications/unread-count'),
@@ -407,6 +443,7 @@ export function createApi(c: ApiClient) {
     calendar: calendar(c),
     fees: fees(c),
     payments: payments(c),
+    timetable: timetable(c),
     notices: notices(c),
     notifications: notifications(c),
   };

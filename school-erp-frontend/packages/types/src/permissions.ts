@@ -56,7 +56,11 @@ export type PermissionCode =
   | 'ledger.read'
   // Posting a manual journal entry bypasses every fee workflow, so it is never
   // implied by ledger.read and is not granted to the accountant by default.
-  | 'ledger.post';
+  | 'ledger.post'
+
+  // R4
+  | 'timetable.read'
+  | 'timetable.manage';
 
 /**
  * How much the holder can see:

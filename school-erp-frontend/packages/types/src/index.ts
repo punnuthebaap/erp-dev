@@ -9,3 +9,4 @@ export * from './payments';
 export * from './people';
 export * from './permissions';
 export * from './tenant';
+export * from './timetable';

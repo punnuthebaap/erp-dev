@@ -29,6 +29,7 @@ import (
 	"github.com/school-erp/backend/internal/modules/staff"
 	"github.com/school-erp/backend/internal/modules/student"
 	"github.com/school-erp/backend/internal/modules/tenant"
+	"github.com/school-erp/backend/internal/modules/timetable"
 	"github.com/school-erp/backend/internal/platform/cache"
 	"github.com/school-erp/backend/internal/platform/database"
 	"github.com/school-erp/backend/internal/platform/worker"
@@ -123,6 +124,10 @@ func main() {
 	// receipt is numbered, allocated and posted exactly like a cash one.
 	paymentsSvc := payments.NewService(payments.NewRepository(), feesSvc, cfg.App.PublicURL)
 
+	// R4. The timetable is the foundation substitution, exams and the teacher app
+	// all key off, which is why it is the first thing in R4.
+	timetableSvc := timetable.NewService(timetable.NewRepository())
+
 	noticeSvc := notice.NewService(notice.NewRepository(), noticeQueue{jobs})
 
 	engine := router.New(router.Deps{
@@ -143,6 +148,7 @@ func main() {
 		FeesHandler:       fees.NewHandler(feesSvc),
 		NoticeHandler:     notice.NewHandler(noticeSvc),
 		PaymentsHandler:   payments.NewHandler(paymentsSvc, resolver, log),
+		TimetableHandler:  timetable.NewHandler(timetableSvc),
 		Health: func() error {
 			hctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
