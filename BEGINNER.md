@@ -940,6 +940,82 @@ exist). Name one we do not support and the error says so, and lists what we do:
 
 ---
 
+## 8.8 What a parent sees, and one bug that hid in plain sight
+
+The same login system serves the principal and a parent. What differs is not the
+app — it is **scope**.
+
+Every permission is granted at one of three widths:
+
+| Scope | Means |
+|---|---|
+| `school` | everything, every branch |
+| `branch` | everything at their campus |
+| `own` | only their own records — their children, their fees |
+
+A parent and an accountant both hold `fee.read`. The accountant holds it at
+`branch`; the parent holds it at `own`. Same permission, completely different
+people.
+
+### The bug this caused
+
+The **Fees due** register — who is behind, with guardian phone numbers — checked
+that the caller held `fee.read`. A parent holds `fee.read`. So a parent could
+open the register and read every other family's outstanding fees.
+
+It was invisible in our demo data because only one family had any dues, so the
+one row the parent saw *was* their own child. Nothing looked wrong.
+
+The lesson is the one worth remembering from this whole section: **holding a
+permission is not the same as holding it widely enough.** Any screen that lists
+*across* students now explicitly refuses `own`-scope accounts, and there are
+tests that fail if someone removes that check.
+
+If you are curious, the test file is `internal/httpx/scope_test.go`, and its
+first test asserts the trap itself rather than the fix — so the next person who
+writes a report sees why the extra check exists.
+
+### The parent's own screens
+
+A parent gets a screen built for their question, not a filtered version of the
+office's:
+
+- **Web — Fees** (`/my/fees`): each child, what is outstanding, when it is due,
+  recent receipts, a link to the full statement, and a **Pay online** button when
+  the school has set up a gateway.
+- **Mobile — the Fees tab**: the same, read-only and phone-shaped.
+
+The office's register is a different screen and stays on the web, where the
+server refuses it to a parent anyway.
+
+### One thing worth understanding about paying online
+
+When a parent pays, the receipt is **not** created by their browser coming back
+from the payment page. It is created when the bank tells our server directly
+(§8.7).
+
+That is deliberate. If the receipt depended on the browser returning, a parent
+whose phone died on the payment screen would have paid and have no receipt. The
+screen says so in as many words, because a parent who does not see an instant
+confirmation will otherwise pay twice.
+
+### Why the menus differ
+
+Neither app hard-codes "if the user is a parent, show this". Both build their
+navigation from the permission set *and its scope*:
+
+- The web sidebar hides staff-only screens from `own`-scope accounts.
+- The mobile tab bar does the same. It used to key on the role's name, which was
+  a latent bug — schools can rename and clone roles, so a school that renamed
+  "Accountant" to "Fee Clerk" would have produced a login with no tabs at all.
+
+Navigation is not security in either app — the server refuses the request either
+way. It is about not putting a door in front of someone that only opens onto an
+error.
+
+
+---
+
 ## 9. How the application works, screen by screen
 
 ### The login screen — `/login`

@@ -1,4 +1,4 @@
-import type { PermissionCode } from '@erp/types';
+import { canAtScope, type PermissionCode, type PermissionSet } from '@erp/types';
 
 /**
  * The sidebar is derived from the permission set, not from the role. Roles are
@@ -15,6 +15,23 @@ export interface NavItem {
   permission?: PermissionCode;
   section: 'Overview' | 'Daily' | 'Academics' | 'School' | 'Platform';
   platformOnly?: boolean;
+
+  /**
+   * Holding a permission is not the same as holding it widely enough.
+   *
+   * A parent has `fee.read` at `own` scope, so a permission-only check put the
+   * whole school's dues register in their sidebar. Screens that cross students —
+   * registers, rosters, day books — set `staffOnly` and are matched at `branch`
+   * scope or wider. The server refuses these to an `own` actor regardless; this
+   * only stops the link being offered.
+   */
+  staffOnly?: boolean;
+
+  /**
+   * The mirror image: a screen that only makes sense to somebody looking at
+   * their own records. A teacher has no "my fees".
+   */
+  ownOnly?: boolean;
 }
 
 export const NAV: readonly NavItem[] = [
@@ -68,6 +85,7 @@ export const NAV: readonly NavItem[] = [
     label: 'Fees',
     permission: 'fee.read',
     section: 'Academics',
+    staffOnly: true,
   },
   // Collection is Daily, not Academics: the counter opens it every morning, and
   // it is gated on fee.collect rather than fee.read so a parent who can see
@@ -83,6 +101,15 @@ export const NAV: readonly NavItem[] = [
     label: 'Fees due',
     permission: 'fee.read',
     section: 'Academics',
+    staffOnly: true,
+  },
+  // The parent's own view of the same money. R3 stage 6.
+  {
+    href: '/my/fees',
+    label: 'Fees',
+    permission: 'fee.read',
+    section: 'Daily',
+    ownOnly: true,
   },
   // Gateway setup is a once-a-year School task, not a daily one, and it is gated
   // on fee.manage because it decides where the school's money lands.
@@ -117,15 +144,20 @@ export const NAV: readonly NavItem[] = [
   // the same commit as its page — a nav entry is not a placeholder.
 ];
 
-export function visibleNav(
-  has: (code: PermissionCode) => boolean,
-  isPlatformAdmin: boolean,
-): NavItem[] {
+export function visibleNav(perms: PermissionSet, isPlatformAdmin: boolean): NavItem[] {
   return NAV.filter((item) => {
     if (item.platformOnly) return isPlatformAdmin;
     // A platform admin has no tenant, so every school-scoped page would 400 with
     // tenant_required. Show them only their own console.
     if (isPlatformAdmin) return item.section === 'Overview';
-    return item.permission ? has(item.permission) : true;
+    if (!item.permission) return true;
+
+    const held = perms[item.permission];
+    if (held === undefined) return false;
+    // Scope, not just possession. Holding fee.read at 'own' is a parent; holding
+    // it at 'branch' is the office. They want opposite screens.
+    if (item.staffOnly) return canAtScope(perms, item.permission, 'branch');
+    if (item.ownOnly) return held === 'own';
+    return true;
   });
 }

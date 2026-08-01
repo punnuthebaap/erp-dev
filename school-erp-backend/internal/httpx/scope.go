@@ -19,6 +19,24 @@ import (
 // 'own' scope (students and parents seeing only their own records) narrows
 // further than a branch and is applied per module, since "own" means a different
 // join in each one.
+// DenyOwnScope refuses a branch-wide report to a holder of 'own' scope.
+//
+// This closes a trap that BranchFilter sets for its own callers. For an 'own'
+// actor BranchFilter returns their *branch*, not nothing — so a report that only
+// applies BranchFilter reads as correctly scoped while actually showing a parent
+// every family in the school. It is invisible in a demo with one family and
+// obvious in production, which is the worst combination.
+//
+// Any listing that crosses students — a dues register, a day book, a roster —
+// must call this. Per-student endpoints do not: they narrow with the module's own
+// 'own' join, because "own" means a different join in each module.
+func DenyOwnScope(a *Actor, code PermissionCode) error {
+	if IsOwnScope(a, code) {
+		return ErrForbidden
+	}
+	return nil
+}
+
 func BranchFilter(a *Actor, code PermissionCode) *uuid.UUID {
 	if a == nil {
 		return nil

@@ -88,3 +88,20 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  docs:
+    name: docs (generated html)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # HANDOFF.html was hand-maintained and went stale from R2 onward: every
+      # stage edited the Markdown and nobody re-typed the HTML, so the file most
+      # likely to be opened was the one least likely to be true. Generating it is
+      # only half the fix — this step is the half that keeps it true.
+      - name: Handbooks are up to date
+        run: node scripts/build-docs.mjs --check

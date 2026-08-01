@@ -1539,6 +1539,113 @@ client release.
 
 ---
 
+### Stage 6 — parent surfaces, and a leak the demo was hiding
+
+#### The bug: BranchFilter does not confine 'own' scope
+
+Building the parent screens surfaced a real defect in stage 4's own work.
+
+`/fees/dues` and `/fees/daybook` applied `httpx.BranchFilter` and nothing else.
+That *reads* as correctly scoped — but a parent holds `fee.read` at `own`, and
+for an `own` actor `BranchFilter` returns **their branch, not nothing**. So the
+dues register happily returned every family in the school, with guardian phone
+numbers attached, to any parent who called it.
+
+It was invisible in the demo because only one family had dues. That is the worst
+possible combination: silent in development, wide open in production.
+
+The fix is `httpx.DenyOwnScope(actor, code)`, called by any listing that crosses
+students. Per-student endpoints are untouched — they narrow with each module's
+own `own` join, because "own" means a different join in every module.
+
+```go
+// Dues is a staff report: it crosses every family in a branch and carries
+// guardian phone numbers.
+if err := httpx.DenyOwnScope(actor, "fee.read"); err != nil { return nil, err }
+```
+
+`internal/httpx/scope_test.go` is new and exists for this: seven tests, the first
+of which asserts the *trap itself* — that `BranchFilter` returns a branch for an
+`own` actor — so the next person to write a register sees why a second check is
+needed. A nil actor fails closed, inheriting `IsOwnScope`'s existing choice.
+
+Verified after the fix: parent and student get **403** on `/fees/dues` and
+`/fees/daybook`; the accountant's register still works; the parent's own
+`/fees/students/:id/account` still works.
+
+> **Worth generalising.** Attendance had already handled this correctly
+> (`IsOwnScope` checks in its service); fees did not. Any future module with a
+> cross-student listing needs `DenyOwnScope` — permission alone is not scope.
+
+#### Navigation now reads scope, not just possession
+
+The same mistake existed in the sidebar: `visibleNav` asked "does this user hold
+`fee.read`?", which is true for a parent, so the whole-school dues register was
+listed in their menu. `NavItem` gained `staffOnly` (matched at `branch` scope or
+wider) and `ownOnly`, and `visibleNav` now takes the `PermissionSet` rather than
+a `can()` predicate. `canAtScope` already existed in `packages/types` and had
+simply never been used.
+
+**Mobile had a worse version of it.** Tabs were keyed on `role_key` through a
+hard-coded `TABS_BY_ROLE` map — exactly what `lib/nav.ts` warns against on the
+web, since roles are editable per school. A school cloning "Accountant" into
+"Fee Clerk" would have produced a login with no tabs but Home. Tabs are now
+chosen by permission and scope from the session, which already carried both.
+
+#### The screens
+
+| Surface | What it answers |
+|---|---|
+| `/my/fees` (web) | what do I owe, per child, and pay it |
+| `(tabs)/fees` (mobile) | the same, read-only, phone-shaped |
+
+Deliberately separate screens from `/fees/dues`, not filtered versions of it. The
+office needs a register across families; a parent needs one question answered.
+Same data, same ledger, opposite shape.
+
+`GET /students` is already narrowed to a parent's own children server-side, so
+neither screen asks "whose children are these".
+
+The pay button posts to `/payments/orders` and handles the one error it can
+reasonably produce — a school with no gateway configured — as *"not offered
+here"* rather than as a fault. The checkout panel states plainly that **the
+receipt is issued by the webhook, not by the browser returning**, so a parent
+whose phone dies on the payment page still gets their receipt. Wiring a specific
+gateway SDK is left out on purpose: it needs merchant credentials, and stubbing
+one would be untested code pretending to work.
+
+#### The handbooks generate themselves now
+
+`scripts/build-docs.mjs` renders `HANDOFF.md` → `HANDOFF.html` and
+`BEGINNER.md` → `BEGINNER.html`, and a **new `docs` CI job runs it with
+`--check`**.
+
+This closes the actual problem: `HANDOFF.html` was hand-maintained and had been
+stale since R2, so the file a newcomer was most likely to open was the one least
+likely to be true. Generating it is only half a fix — the CI check is the half
+that keeps it true.
+
+Zero dependencies, on purpose: there is no `package.json` at the repo root, and
+adding one plus a lockfile plus an install step to render two documents would
+cost more than the ~250-line parser. It handles the Markdown these documents
+actually use — headings, fenced code, GFM tables, nested lists, blockquotes,
+inline code/bold/italic/links — extracts code spans before escaping so
+`` `**not bold**` `` stays literal, and passes anything it does not recognise
+through escaped rather than dropping it. Both files also render dark mode and
+carry a generated table of contents.
+
+Verified on the real documents: 29 tables, 13 code blocks, 10 blockquotes, 31
+lists, no unclosed tags, and **zero** unrendered Markdown outside code blocks.
+`--check` was confirmed to fail on a one-character edit and pass after
+regenerating.
+
+> Both HTML files carry a "do not edit this file by hand" banner naming the
+> generator, since the previous version's problem was that editing it by hand
+> looked reasonable.
+
+
+---
+
 ## 12. Local development setup
 
 ### Already present on this machine
@@ -1717,14 +1824,22 @@ Under memory pressure `go build` can also die with
 
 ## 13. Where to resume
 
-**Immediate next step: R3 stage 6 — parent surfaces.** Stages 0–5 are done: CI,
-login provisioning, the ledger, fees as configuration, invoicing/collection/
-receipts/passbook, and online payment with a verified idempotent webhook. What is
-left in R3:
+**R3 is complete.** Stages 0–6: CI, login provisioning, the double-entry ledger,
+fees as configuration, invoicing/collection/receipts/passbook, online payment
+with a verified idempotent webhook, and parent surfaces on web and mobile. The
+handbooks now generate from Markdown with a CI check, so `HANDOFF.html` cannot go
+stale again.
 
-- **Stage 6 — parent surfaces** on web and mobile, then regenerate `HANDOFF.md`,
-  `HANDOFF.html` (stale since R2 — it needs a generator script so it stops being
-  hand-maintained) and `BEGINNER.md`.
+**R0–R3 is the sellable demo, and it is done.** The next release is R4.
+
+Before starting it, two things found late in R3 are worth carrying forward:
+
+1. **`httpx.DenyOwnScope` is now required of any cross-student listing.** Fees leaked a
+   branch-wide dues register to parents because permission was checked and scope
+   was not. Attendance had it right; fees did not. Assume the next module will
+   get it wrong unless someone looks.
+2. **Wiring a real gateway SDK** is the one part of online payment that is
+   structurally complete but unexercised — it needs merchant credentials.
 
 **Original R3 framing, for context:**
 

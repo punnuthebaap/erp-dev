@@ -1,28 +1,51 @@
 import { Redirect, Tabs } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
+import { canAtScope, type PermissionCode, type PermissionSet } from '@erp/types';
 import { useSession } from '@/lib/session';
 
 /**
  * The single role-aware app from the Phase 2 decision: one binary, one store
- * listing, and the tab set assembled from the signed-in user's role. A parent and
- * a teacher install the same APK and never see each other's navigation.
+ * listing, and the tab set assembled from the signed-in user. A parent and a
+ * teacher install the same APK and never see each other's navigation.
  *
- * R2 fills in Attendance and Notices. Every tab is declared once here with the
- * roles it serves, so adding Fees in R3 is one line rather than a fourth app.
+ * Tabs are chosen by **permission**, not by role key.
+ *
+ * They were keyed on `role_key` until R3 stage 6, which was a latent bug of the
+ * kind `lib/nav.ts` warns about on the web: roles are editable per school, so a
+ * school cloning "Accountant" into "Fee Clerk" would have produced a login with
+ * no tabs but Home. The session already carries the permission set — the same
+ * thing the web sidebar is built from — so there is no reason to ask the role.
  */
-const TABS_BY_ROLE: Record<string, string[]> = {
-  parent: ['index', 'attendance', 'notices'],
-  student: ['index', 'attendance', 'notices'],
-  teacher: ['index', 'attendance', 'notices'],
-  admin: ['index', 'notices'],
-  super_admin: ['index', 'notices'],
-  accountant: ['index', 'notices'],
-  receptionist: ['index', 'notices'],
-  librarian: ['index', 'notices'],
-};
+interface TabDef {
+  name: string;
+  title: string;
+  /** Undefined = everyone signed in. */
+  permission?: PermissionCode;
+  /**
+   * Scope matters as much as possession. `fee.read` at `own` is a parent looking
+   * at their child's bill; at `branch` it is the office running a register, which
+   * is a desktop job. Same permission, different people, different screens.
+   */
+  ownOnly?: boolean;
+}
+
+const TABS: TabDef[] = [
+  { name: 'index', title: 'Home' },
+  { name: 'attendance', title: 'Attendance', permission: 'attendance.read' },
+  { name: 'fees', title: 'Fees', permission: 'fee.read', ownOnly: true },
+  { name: 'notices', title: 'Notices', permission: 'notice.read' },
+];
+
+function visible(tab: TabDef, perms: PermissionSet): boolean {
+  if (!tab.permission) return true;
+  const held = perms[tab.permission];
+  if (held === undefined) return false;
+  if (tab.ownOnly) return held === 'own';
+  return canAtScope(perms, tab.permission, 'own');
+}
 
 export default function TabsLayout() {
-  const { status, user } = useSession();
+  const { status, user, permissions } = useSession();
 
   if (status === 'loading') {
     return (
@@ -33,17 +56,22 @@ export default function TabsLayout() {
   }
   if (status === 'anonymous' || !user) return <Redirect href="/login" />;
 
-  const allowed = TABS_BY_ROLE[user.role_key] ?? ['index'];
-  // href: null removes a tab rather than hiding it. This is navigation, not
-  // authorisation — the server refuses the request either way — but a tab a role
-  // can never use is noise, and noise is what makes people stop reading the app.
-  const tab = (name: string) => (allowed.includes(name) ? undefined : null);
-
   return (
     <Tabs screenOptions={{ tabBarActiveTintColor: '#1d4ed8' }}>
-      <Tabs.Screen name="index" options={{ title: 'Home', href: tab('index') }} />
-      <Tabs.Screen name="attendance" options={{ title: 'Attendance', href: tab('attendance') }} />
-      <Tabs.Screen name="notices" options={{ title: 'Notices', href: tab('notices') }} />
+      {TABS.map((t) => (
+        <Tabs.Screen
+          key={t.name}
+          name={t.name}
+          options={{
+            title: t.title,
+            // href: null removes a tab rather than hiding it. This is navigation,
+            // not authorisation — the server refuses either way — but a tab a
+            // person can never use is noise, and noise is what makes people stop
+            // reading the app.
+            href: visible(t, permissions) ? undefined : null,
+          }}
+        />
+      ))}
     </Tabs>
   );
 }

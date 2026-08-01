@@ -12,7 +12,7 @@ import { useSession } from '@/lib/session';
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, tenant, status, can, logout } = useSession();
+  const { user, tenant, status, permissions, logout } = useSession();
 
   useEffect(() => {
     if (status === 'anonymous') router.replace('/login');
@@ -26,7 +26,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const items = visibleNav(can, user.tenant_id === null);
+  const items = visibleNav(permissions, user.tenant_id === null);
   const sections = [...new Set(items.map((i) => i.section))];
 
   return (

@@ -675,7 +675,17 @@ func (s *Service) Receipt(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, id
 	return pay, nil
 }
 
+// Dues is a staff report: it crosses every family in a branch and carries
+// guardian phone numbers.
+//
+// A parent holds fee.read with 'own' scope, and BranchFilter answers that with
+// their *branch* rather than with nothing — so applying it alone would have
+// shown one parent every other family's outstanding fees. Refused explicitly
+// here. The per-student endpoints stay open to them; a register does not.
 func (s *Service) Dues(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, f DuesFilter) (*DuesReport, error) {
+	if err := httpx.DenyOwnScope(actor, "fee.read"); err != nil {
+		return nil, err
+	}
 	if f.SessionID == nil {
 		sid, err := activeSession(ctx, tx)
 		if err != nil {
@@ -689,9 +699,14 @@ func (s *Service) Dues(ctx context.Context, tx pgx.Tx, actor *httpx.Actor, f Due
 	return s.repo.Dues(ctx, tx, f)
 }
 
+// DayBook is every receipt a branch issued today, so it is staff-only for the
+// same reason Dues is.
 func (s *Service) DayBook(ctx context.Context, tx pgx.Tx, actor *httpx.Actor,
 	branchID *uuid.UUID, date string) (*DayBook, error) {
 
+	if err := httpx.DenyOwnScope(actor, "fee.read"); err != nil {
+		return nil, err
+	}
 	id, err := httpx.ResolveWriteBranch(ctx, tx, actor, branchID, "fee.read")
 	if err != nil {
 		return nil, err
